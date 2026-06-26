@@ -43,6 +43,11 @@ db.exec(`
     created_at     TEXT NOT NULL DEFAULT (datetime('now')),
     UNIQUE (photo_id, reporter_token)
   );
+
+  CREATE TABLE IF NOT EXISTS settings (
+    key   TEXT PRIMARY KEY,
+    value TEXT NOT NULL
+  );
 `);
 
 /** SHA-256 of (salt + phone). Never store the raw number. */

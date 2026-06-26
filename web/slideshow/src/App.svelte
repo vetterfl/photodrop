@@ -1,14 +1,33 @@
 <script lang="ts">
   type Photo = { id: string; url: string; width: number; height: number; createdAt: string };
+  type Settings = { projectName: string; projectMotto: string; slideshowMinMs: number; slideshowMaxMs: number };
 
-  const MIN_MS = 5000;
-  const MAX_MS = 8000;
+  let minMs = $state(5000);
+  let maxMs = $state(8000);
+  let projectName = $state('photodrop');
+  let projectMotto = $state('');
 
   let pool = $state<Photo[]>([]);
   let photoA = $state<Photo | null>(null);
   let photoB = $state<Photo | null>(null);
   let showA = $state(true);
   let connected = $state(false);
+
+  function applySettings(s: Partial<Settings> | null) {
+    if (!s) return;
+    if (typeof s.projectName === 'string') projectName = s.projectName;
+    if (typeof s.projectMotto === 'string') projectMotto = s.projectMotto;
+    if (s.slideshowMinMs) minMs = s.slideshowMinMs;
+    if (s.slideshowMaxMs) maxMs = Math.max(s.slideshowMinMs ?? minMs, s.slideshowMaxMs);
+  }
+
+  async function loadSettings() {
+    try {
+      applySettings(await (await fetch('/api/settings')).json());
+    } catch {
+      /* keep defaults */
+    }
+  }
 
   let currentId: string | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -67,7 +86,7 @@
 
   function scheduleNext() {
     if (timer) clearTimeout(timer);
-    const delay = MIN_MS + Math.random() * (MAX_MS - MIN_MS);
+    const delay = minMs + Math.random() * Math.max(0, maxMs - minMs);
     timer = setTimeout(() => advance(), delay);
   }
 
@@ -93,10 +112,12 @@
       const msg = JSON.parse(ev.data);
       if (msg.type === 'new-photo') addToPool(msg.photo);
       else if (msg.type === 'removed-photo') removeFromPool(msg.id);
+      else if (msg.type === 'settings') applySettings(msg.settings);
     };
   }
 
   $effect(() => {
+    loadSettings();
     loadInitial();
     connect();
     scheduleNext();
@@ -112,9 +133,15 @@
   <div class="layer" class:visible={showA} style:background-image={photoA ? `url(${photoA.url})` : 'none'}></div>
   <div class="layer" class:visible={!showA} style:background-image={photoB ? `url(${photoB.url})` : 'none'}></div>
 
+  <div class="brand">
+    <span class="brand-name">{projectName}</span>
+    {#if projectMotto}<span class="brand-motto">{projectMotto}</span>{/if}
+  </div>
+
   {#if empty}
     <div class="splash">
-      <div class="logo">photodrop</div>
+      <div class="logo">{projectName}</div>
+      {#if projectMotto}<div class="splash-motto">{projectMotto}</div>{/if}
       <p>Warte auf Fotos…</p>
     </div>
   {/if}
@@ -171,6 +198,38 @@
   .splash p {
     font-size: clamp(1rem, 2.5vw, 1.6rem);
     opacity: 0.7;
+  }
+  .splash-motto {
+    font-size: clamp(1rem, 3vw, 2rem);
+    color: #e9dcd5;
+    opacity: 0.85;
+    margin-top: -0.25rem;
+  }
+  .brand {
+    position: absolute;
+    top: clamp(0.75rem, 2.5vh, 2rem);
+    left: clamp(0.9rem, 2.5vw, 2.5rem);
+    z-index: 3;
+    display: flex;
+    align-items: baseline;
+    gap: 0.6rem;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7);
+    pointer-events: none;
+  }
+  .brand-name {
+    font-size: clamp(1.3rem, 3.2vw, 2.6rem);
+    font-weight: 800;
+    letter-spacing: -0.03em;
+    background: linear-gradient(120deg, #ff9d6c, #bb4e75);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .brand-motto {
+    font-size: clamp(0.85rem, 1.6vw, 1.3rem);
+    font-weight: 500;
+    color: #f4efec;
+    opacity: 0.92;
   }
   .offline {
     position: absolute;

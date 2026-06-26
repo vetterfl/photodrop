@@ -8,6 +8,7 @@ import fastifyStatic from '@fastify/static';
 import basicAuth from '@fastify/basic-auth';
 import { config } from './config.js';
 import './db.js'; // initialize schema on boot
+import { seedSettings } from './settings.js';
 import { registerWebIngest } from './ingest/web.js';
 import { registerSlideshow } from './routes/slideshow.js';
 import { registerGallery } from './routes/gallery.js';
@@ -17,9 +18,13 @@ import { createSignalIngest } from './ingest/signal.js';
 const here = dirname(fileURLToPath(import.meta.url));
 const webDir = resolve(here, '../../web');
 
+seedSettings();
+
 const app = Fastify({
   logger: true,
   bodyLimit: config.maxUploadBytes,
+  // Don't let open slideshow WebSocket / keep-alive connections block shutdown.
+  forceCloseConnections: true,
 });
 
 await app.register(multipart, {
@@ -102,9 +107,14 @@ const start = async () => {
   }
 };
 
+let shuttingDown = false;
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => {
+    if (shuttingDown) process.exit(0); // a second Ctrl-C forces an immediate exit
+    shuttingDown = true;
     void signalIngest.stop();
+    // Fail-safe: exit even if app.close() stalls on a stuck connection.
+    setTimeout(() => process.exit(0), 2000).unref();
     void app.close().then(() => process.exit(0));
   });
 }

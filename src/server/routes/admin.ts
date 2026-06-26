@@ -7,15 +7,18 @@ import { config } from '../config.js';
 import {
   getAllPhotosAdmin,
   getGuestByToken,
+  getGuestsWithCounts,
   getPhoto,
   getReviewQueue,
+  getStats,
   hardDeletePhoto,
   markLinkSent,
   restorePhoto,
   type AdminPhotoRow,
 } from '../repo.js';
+import { getPublicSettings, updateSettings, type SettingsPatch } from '../settings.js';
 import { removeStoredPhoto } from '../image.js';
-import { broadcastNewPhoto, broadcastRemovedPhoto } from '../ws.js';
+import { broadcastNewPhoto, broadcastRemovedPhoto, broadcastSettings } from '../ws.js';
 import { buildLink } from '../ingest/types.js';
 
 function adminItem(p: AdminPhotoRow) {
@@ -44,6 +47,28 @@ export async function adminPlugin(app: FastifyInstance, opts: AdminOpts): Promis
 
   app.get('/api/admin/queue', async () => ({ photos: getReviewQueue().map(adminItem) }));
   app.get('/api/admin/photos', async () => ({ photos: getAllPhotosAdmin().map(adminItem) }));
+
+  app.get('/api/admin/stats', async () => getStats());
+
+  app.get('/api/admin/guests', async () => ({
+    guests: getGuestsWithCounts().map((g) => ({
+      token: g.token,
+      name: g.display_name,
+      source: g.source,
+      photoCount: g.photo_count,
+      linkSent: g.link_sent_at != null,
+      createdAt: g.created_at,
+    })),
+  }));
+
+  app.get('/api/admin/settings', async () => getPublicSettings());
+
+  app.put('/api/admin/settings', async (req) => {
+    const body = (req.body ?? {}) as SettingsPatch;
+    const updated = updateSettings(body);
+    broadcastSettings(updated); // live-update the slideshow display
+    return updated;
+  });
 
   app.post('/api/admin/photos/:id/restore', async (req, reply) => {
     const { id } = req.params as { id: string };

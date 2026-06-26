@@ -195,3 +195,71 @@ export function hardDeletePhoto(id: string): PhotoRow | undefined {
   deletePhotoRowStmt.run(id);
   return photo;
 }
+
+// --- statistics ---
+
+export interface Stats {
+  photos: { visible: number; hidden: number; deleted: number; active: number };
+  guests: { total: number; signal: number; web: number };
+  reports: number;
+  lastHour: number;
+}
+
+const photoStatusCountsStmt = db.prepare(
+  `SELECT status, COUNT(*) AS c FROM photos GROUP BY status`,
+);
+const guestSourceCountsStmt = db.prepare(
+  `SELECT source, COUNT(*) AS c FROM guests GROUP BY source`,
+);
+const reportTotalStmt = db.prepare(`SELECT COUNT(*) AS c FROM reports`);
+const photosLastHourStmt = db.prepare(
+  `SELECT COUNT(*) AS c FROM photos
+   WHERE status != 'deleted' AND created_at >= datetime('now', '-1 hour')`,
+);
+
+export function getStats(): Stats {
+  const photos = { visible: 0, hidden: 0, deleted: 0, active: 0 };
+  for (const row of photoStatusCountsStmt.all() as Array<{ status: string; c: number }>) {
+    if (row.status === 'visible') photos.visible = row.c;
+    else if (row.status === 'hidden') photos.hidden = row.c;
+    else if (row.status === 'deleted') photos.deleted = row.c;
+  }
+  photos.active = photos.visible + photos.hidden;
+
+  const guests = { total: 0, signal: 0, web: 0 };
+  for (const row of guestSourceCountsStmt.all() as Array<{ source: string; c: number }>) {
+    if (row.source === 'signal') guests.signal = row.c;
+    else if (row.source === 'web') guests.web = row.c;
+  }
+  guests.total = guests.signal + guests.web;
+
+  return {
+    photos,
+    guests,
+    reports: (reportTotalStmt.get() as { c: number }).c,
+    lastHour: (photosLastHourStmt.get() as { c: number }).c,
+  };
+}
+
+export interface GuestStatRow {
+  token: string;
+  display_name: string | null;
+  source: 'signal' | 'web';
+  created_at: string;
+  link_sent_at: string | null;
+  photo_count: number;
+}
+
+const guestsWithCountsStmt = db.prepare(
+  `SELECT g.token, g.display_name, g.source, g.created_at, g.link_sent_at,
+          COALESCE(SUM(CASE WHEN p.status != 'deleted' THEN 1 ELSE 0 END), 0) AS photo_count
+   FROM guests g
+   LEFT JOIN photos p ON p.guest_token = g.token
+   GROUP BY g.token
+   ORDER BY photo_count DESC, g.created_at DESC`,
+);
+
+/** All registered guests (clients) with their non-deleted photo counts. */
+export function getGuestsWithCounts(): GuestStatRow[] {
+  return guestsWithCountsStmt.all() as unknown as GuestStatRow[];
+}

@@ -42,3 +42,8 @@ export function broadcastNewPhoto(p: PhotoRow): void {
 export function broadcastRemovedPhoto(photoId: string): void {
   broadcast({ type: 'removed-photo', id: photoId });
 }
+
+/** Push updated public settings (branding, durations) to live slideshow clients. */
+export function broadcastSettings(settings: unknown): void {
+  broadcast({ type: 'settings', settings });
+}
