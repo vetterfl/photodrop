@@ -18,7 +18,7 @@ import {
   restorePhoto,
   type AdminPhotoRow,
 } from '../repo.js';
-import { getPublicSettings, updateSettings, type SettingsPatch } from '../settings.js';
+import { getAdminSettings, getPublicSettings, updateSettings, type SettingsPatch } from '../settings.js';
 import { removeStoredPhoto } from '../image.js';
 import { broadcastNewPhoto, broadcastRemovedPhoto, broadcastSettings } from '../ws.js';
 import { buildLink } from '../ingest/types.js';
@@ -63,12 +63,12 @@ export async function adminPlugin(app: FastifyInstance, opts: AdminOpts): Promis
     })),
   }));
 
-  app.get('/api/admin/settings', async () => getPublicSettings());
+  app.get('/api/admin/settings', async () => getAdminSettings());
 
   app.put('/api/admin/settings', async (req) => {
     const body = (req.body ?? {}) as SettingsPatch;
     const updated = updateSettings(body);
-    broadcastSettings(updated); // live-update the slideshow display
+    broadcastSettings(getPublicSettings()); // live-update slideshow (branding/durations only)
     return updated;
   });
 

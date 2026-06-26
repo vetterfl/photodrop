@@ -24,7 +24,14 @@
     linkSent: boolean;
     createdAt: string;
   };
-  type Settings = { projectName: string; projectMotto: string; slideshowMinMs: number; slideshowMaxMs: number };
+  type Settings = {
+    projectName: string;
+    projectMotto: string;
+    slideshowMinMs: number;
+    slideshowMaxMs: number;
+    slideshowReportThreshold: number;
+    galleryReportThreshold: number;
+  };
 
   type Tab = 'queue' | 'all' | 'guests' | 'settings';
 
@@ -180,6 +187,17 @@
             oninput={(e) => settings && (settings.slideshowMaxMs = Number((e.target as HTMLInputElement).value) * 1000)} />
         </label>
       </div>
+      <div class="dur">
+        <label>
+          Meldungen → aus Slideshow
+          <input type="number" min="1" max="50" bind:value={settings.slideshowReportThreshold} />
+        </label>
+        <label>
+          Meldungen → aus Galerie
+          <input type="number" min="1" max="50" bind:value={settings.galleryReportThreshold} />
+        </label>
+      </div>
+      <p class="muted small hint">Ab so vielen Meldungen verschwindet ein Foto. Galerie-Schwelle wird automatisch ≥ Slideshow-Schwelle gesetzt.</p>
       <button class="btn ok" type="submit">Speichern</button>
       {#if savedFlash}<span class="saved">✓ gespeichert (Slideshow aktualisiert sich live)</span>{/if}
     </form>
@@ -340,6 +358,7 @@
   .dur { display: flex; gap: 1rem; }
   .dur label { flex: 1; }
   .saved { color: #8be0a0; font-size: 0.85rem; align-self: center; }
+  .hint { margin: -0.4rem 0 0; line-height: 1.4; }
   .lb {
     position: fixed;
     inset: 0;

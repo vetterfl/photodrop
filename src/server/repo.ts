@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { db, hashPhone } from './db.js';
+import { getModerationSettings } from './settings.js';
 
 export interface GuestRow {
   token: string;
@@ -125,7 +126,7 @@ export interface SlideshowPhotoRow extends PhotoRow {
 const slideshowPoolStmt = db.prepare(
   `SELECT p.*, g.display_name FROM photos p
    JOIN guests g ON g.token = p.guest_token
-   WHERE p.status = 'visible' AND p.report_count = 0
+   WHERE p.status = 'visible' AND p.report_count < ?
    ORDER BY p.created_at ASC`,
 );
 const slideshowPhotoStmt = db.prepare(
@@ -134,9 +135,10 @@ const slideshowPhotoStmt = db.prepare(
    WHERE p.id = ?`,
 );
 
-/** Photos eligible for the slideshow: visible and not yet reported (with guest name). */
+/** Photos eligible for the slideshow: visible and under the slideshow report threshold. */
 export function getSlideshowPool(): SlideshowPhotoRow[] {
-  return slideshowPoolStmt.all() as unknown as SlideshowPhotoRow[];
+  const { slideshowReportThreshold } = getModerationSettings();
+  return slideshowPoolStmt.all(slideshowReportThreshold) as unknown as SlideshowPhotoRow[];
 }
 
 /** Single photo joined with its guest's display name (for live broadcasts). */
@@ -146,13 +148,14 @@ export function getSlideshowPhoto(id: string): SlideshowPhotoRow | undefined {
 
 const galleryPoolStmt = db.prepare(
   `SELECT * FROM photos
-   WHERE status = 'visible' AND report_count < 2
+   WHERE status = 'visible' AND report_count < ?
    ORDER BY created_at DESC`,
 );
 
-/** Photos visible in the guest gallery (drop out only at the 2nd report). */
+/** Photos visible in the guest gallery (drop out at the gallery report threshold). */
 export function getGalleryPool(): PhotoRow[] {
-  return galleryPoolStmt.all() as unknown as PhotoRow[];
+  const { galleryReportThreshold } = getModerationSettings();
+  return galleryPoolStmt.all(galleryReportThreshold) as unknown as PhotoRow[];
 }
 
 const markPhotoDeletedStmt = db.prepare(

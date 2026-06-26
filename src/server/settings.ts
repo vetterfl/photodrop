@@ -7,12 +7,23 @@ export interface PublicSettings {
   slideshowMaxMs: number;
 }
 
+export interface ModerationSettings {
+  /** report_count at which a photo drops out of the slideshow. */
+  slideshowReportThreshold: number;
+  /** report_count at which a photo is hidden from the gallery + queued. */
+  galleryReportThreshold: number;
+}
+
+export type AdminSettings = PublicSettings & ModerationSettings;
+
 /** Defaults seeded on first boot; also the fallback if a row is missing. */
 const DEFAULTS: Record<string, string> = {
   project_name: 'photodrop',
   project_motto: '',
   slideshow_min_ms: '5000',
   slideshow_max_ms: '8000',
+  slideshow_report_threshold: '1',
+  gallery_report_threshold: '2',
 };
 
 const getStmt = db.prepare('SELECT value FROM settings WHERE key = ?');
@@ -46,15 +57,28 @@ export function getPublicSettings(): PublicSettings {
   };
 }
 
+/** Report thresholds. Gallery threshold is forced ≥ slideshow threshold. */
+export function getModerationSettings(): ModerationSettings {
+  const slide = clampInt(Number(get('slideshow_report_threshold')), 1, 1000, 1);
+  const gallery = clampInt(Number(get('gallery_report_threshold')), 1, 1000, 2);
+  return { slideshowReportThreshold: slide, galleryReportThreshold: Math.max(slide, gallery) };
+}
+
+export function getAdminSettings(): AdminSettings {
+  return { ...getPublicSettings(), ...getModerationSettings() };
+}
+
 export interface SettingsPatch {
   projectName?: string;
   projectMotto?: string;
   slideshowMinMs?: number;
   slideshowMaxMs?: number;
+  slideshowReportThreshold?: number;
+  galleryReportThreshold?: number;
 }
 
 /** Apply an admin settings update with validation/clamping; returns the new state. */
-export function updateSettings(patch: SettingsPatch): PublicSettings {
+export function updateSettings(patch: SettingsPatch): AdminSettings {
   if (patch.projectName !== undefined) {
     setStmt.run('project_name', String(patch.projectName).slice(0, 60).trim() || 'photodrop');
   }
@@ -67,5 +91,11 @@ export function updateSettings(patch: SettingsPatch): PublicSettings {
   if (patch.slideshowMaxMs !== undefined) {
     setStmt.run('slideshow_max_ms', String(clampInt(patch.slideshowMaxMs, 1000, 120000, 8000)));
   }
-  return getPublicSettings();
+  if (patch.slideshowReportThreshold !== undefined) {
+    setStmt.run('slideshow_report_threshold', String(clampInt(patch.slideshowReportThreshold, 1, 1000, 1)));
+  }
+  if (patch.galleryReportThreshold !== undefined) {
+    setStmt.run('gallery_report_threshold', String(clampInt(patch.galleryReportThreshold, 1, 1000, 2)));
+  }
+  return getAdminSettings();
 }

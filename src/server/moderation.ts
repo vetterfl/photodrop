@@ -1,5 +1,6 @@
 import { db } from './db.js';
 import { getPhoto } from './repo.js';
+import { getModerationSettings } from './settings.js';
 import { broadcastRemovedPhoto } from './ws.js';
 
 const insertReportStmt = db.prepare(
@@ -31,12 +32,14 @@ export function reportPhoto(reporterToken: string, photoId: string): ReportResul
   const count = (countReportsStmt.get(photoId) as { c: number }).c;
   setReportCountStmt.run(count, photoId);
 
-  // Tier 1: any report pulls it from the slideshow (pool requires report_count = 0).
-  if (count >= 1) broadcastRemovedPhoto(photoId);
+  const { slideshowReportThreshold, galleryReportThreshold } = getModerationSettings();
 
-  // Tier 2: a second distinct report hides it from the gallery too.
+  // Tier 1: enough reports → pull it from the slideshow.
+  if (count >= slideshowReportThreshold) broadcastRemovedPhoto(photoId);
+
+  // Tier 2: enough reports → hide from the gallery + queue for admin.
   let hidden = false;
-  if (count >= 2) {
+  if (count >= galleryReportThreshold) {
     hideStmt.run(photoId);
     hidden = true;
   }
