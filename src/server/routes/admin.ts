@@ -1,0 +1,92 @@
+import { existsSync } from 'node:fs';
+import { resolve } from 'node:path';
+import archiver from 'archiver';
+import type { FastifyInstance } from 'fastify';
+import fastifyStatic from '@fastify/static';
+import { config } from '../config.js';
+import {
+  getAllPhotosAdmin,
+  getGuestByToken,
+  getPhoto,
+  getReviewQueue,
+  hardDeletePhoto,
+  markLinkSent,
+  restorePhoto,
+  type AdminPhotoRow,
+} from '../repo.js';
+import { removeStoredPhoto } from '../image.js';
+import { broadcastNewPhoto, broadcastRemovedPhoto } from '../ws.js';
+import { buildLink } from '../ingest/types.js';
+
+function adminItem(p: AdminPhotoRow) {
+  return {
+    id: p.id,
+    url: `/media/${p.guest_token}/${p.filename}`,
+    thumbUrl: `/media/${p.guest_token}/${p.filename.replace(/\.jpg$/, '_thumb.jpg')}`,
+    status: p.status,
+    reportCount: p.report_count,
+    guestToken: p.guest_token,
+    guestName: p.display_name,
+    createdAt: p.created_at,
+  };
+}
+
+interface AdminOpts {
+  webDir: string;
+}
+
+/**
+ * Encapsulated admin plugin: every route here is gated by basic auth (the
+ * onRequest hook), including the admin SPA static files.
+ */
+export async function adminPlugin(app: FastifyInstance, opts: AdminOpts): Promise<void> {
+  app.addHook('onRequest', app.basicAuth);
+
+  app.get('/api/admin/queue', async () => ({ photos: getReviewQueue().map(adminItem) }));
+  app.get('/api/admin/photos', async () => ({ photos: getAllPhotosAdmin().map(adminItem) }));
+
+  app.post('/api/admin/photos/:id/restore', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    if (!getPhoto(id)) return reply.code(404).send({ error: 'not_found' });
+    restorePhoto(id);
+    const fresh = getPhoto(id);
+    if (fresh) broadcastNewPhoto(fresh); // re-add to the live slideshow
+    return { ok: true };
+  });
+
+  app.delete('/api/admin/photos/:id', async (req, reply) => {
+    const { id } = req.params as { id: string };
+    const photo = hardDeletePhoto(id);
+    if (!photo) return reply.code(404).send({ error: 'not_found' });
+    await removeStoredPhoto(photo.guest_token, photo.filename);
+    broadcastRemovedPhoto(id);
+    return { ok: true };
+  });
+
+  app.post('/api/admin/guests/:token/resend', async (req, reply) => {
+    const { token } = req.params as { token: string };
+    const guest = getGuestByToken(token);
+    if (!guest) return reply.code(404).send({ error: 'unknown_token' });
+    markLinkSent(token);
+    // Phones are stored hashed only, so the server can't re-send via Signal here.
+    // The admin shares this link manually (or the guest just re-sends a photo).
+    return { token, name: guest.display_name, link: buildLink(token) };
+  });
+
+  app.get('/api/admin/export', async (_req, reply) => {
+    const archive = archiver('zip', { zlib: { level: 6 } });
+    reply.header('Content-Type', 'application/zip');
+    reply.header('Content-Disposition', 'attachment; filename="photodrop-export.zip"');
+    archive.directory(config.photosDir, false);
+    void archive.finalize();
+    return reply.send(archive);
+  });
+
+  const dist = resolve(opts.webDir, 'admin', 'dist');
+  if (existsSync(dist)) {
+    await app.register(fastifyStatic, { root: dist, prefix: '/admin/', decorateReply: false });
+    app.get('/admin', (_req, reply) => reply.redirect('/admin/'));
+  } else {
+    app.log.warn(`Admin SPA not built (missing ${dist}); run "npm run build".`);
+  }
+}

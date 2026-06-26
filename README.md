@@ -1,0 +1,68 @@
+# photodrop
+
+Self-hosted photo system for a single-night garden party. Guests send photos via
+**Signal** (or a **QR web-upload** fallback); photos appear on a fullscreen
+**slideshow** and in a self-service **smartphone gallery**, with **admin
+moderation**. Runs entirely on one local server-PC on the party WiFi — no cloud,
+no Docker.
+
+See `PLAN.md` for the full architecture and decisions, `CLAUDE.md` for the
+binding requirements, and `scripts/register-signal.md` for Signal setup.
+
+## Stack
+
+Fastify + TypeScript backend (REST + WebSocket + static), `node:sqlite` for
+metadata, `sharp` for image processing, native `signal-cli` for Signal. Three
+Vite + Svelte SPAs (slideshow, gallery, admin).
+
+## Quick start
+
+```bash
+npm install
+cp .env.example .env      # then edit: HASH_SALT, ADMIN_PASS, PUBLIC_BASE_URL, …
+npm run build             # builds the three SPAs
+npm start                 # serves everything on PORT (default 3000)
+```
+
+For development with hot-reloading frontends, run `npm run dev` (backend) and
+`npm run dev` inside a `web/*` folder (Vite dev server, proxies to the backend).
+
+## URLs
+
+| Surface   | URL                                   | Who          |
+|-----------|---------------------------------------|--------------|
+| Upload    | `http://<server>:3000/`               | guests (QR)  |
+| Gallery   | `http://<server>:3000/g/<token>`      | a guest      |
+| Slideshow | `http://<server>:3000/slideshow/`     | the display  |
+| Admin     | `http://<server>:3000/admin/`         | host (basic auth) |
+
+`<server>` is the server-PC's LAN address — set `PUBLIC_BASE_URL` to match so the
+gallery links handed to guests are reachable from their phones.
+
+## On the night
+
+```bash
+npm run build && npm start                 # 1. start the server
+scripts/kiosk.sh                           # 2. slideshow fullscreen on the display
+scripts/backup.sh /Volumes/USB 300         # 3. (optional) mirror photos every 5 min
+```
+
+Put up the QR code / poster pointing at `PUBLIC_BASE_URL` (upload) and, if using
+Signal, the party Signal number. After the party, grab everything via **Admin →
+Export (ZIP)**, then stop the server.
+
+## Behavior notes
+
+- Photos only — **videos and GIFs are rejected**. Images are re-encoded; EXIF
+  (GPS, camera) is stripped, but capture date/time is kept in the database.
+- Phone numbers are stored **hashed** (SHA-256 + salt), never in cleartext.
+- Per-guest rate limit (default 10/hour, `RATE_LIMIT_PER_HOUR`).
+- Reporting (from the gallery): **1 report** hides a photo from the slideshow,
+  **2 reports** hide it from the gallery and queue it for admin review.
+
+## Tests
+
+```bash
+npm run typecheck
+npm test
+```

@@ -1,0 +1,45 @@
+import { db } from './db.js';
+import { getPhoto } from './repo.js';
+import { broadcastRemovedPhoto } from './ws.js';
+
+const insertReportStmt = db.prepare(
+  `INSERT OR IGNORE INTO reports (photo_id, reporter_token) VALUES (?, ?)`,
+);
+const countReportsStmt = db.prepare(`SELECT COUNT(*) AS c FROM reports WHERE photo_id = ?`);
+const setReportCountStmt = db.prepare(`UPDATE photos SET report_count = ? WHERE id = ?`);
+const hideStmt = db.prepare(
+  `UPDATE photos SET status = 'hidden', hidden_reason = 'reports' WHERE id = ?`,
+);
+
+export type ReportResult =
+  | { ok: true; reportCount: number; hidden: boolean }
+  | { ok: false; reason: 'not_found' | 'own_photo' | 'not_visible' };
+
+/**
+ * Record a gallery report and apply the visibility tiers:
+ *   1 report  → drops out of the slideshow pool (still in the gallery)
+ *   2 reports → also hidden from the gallery, queued for admin review
+ * Idempotent per reporter via the reports UNIQUE constraint.
+ */
+export function reportPhoto(reporterToken: string, photoId: string): ReportResult {
+  const photo = getPhoto(photoId);
+  if (!photo || photo.status === 'deleted') return { ok: false, reason: 'not_found' };
+  if (photo.status === 'hidden') return { ok: false, reason: 'not_visible' };
+  if (photo.guest_token === reporterToken) return { ok: false, reason: 'own_photo' };
+
+  insertReportStmt.run(photoId, reporterToken); // OR IGNORE → one report per token
+  const count = (countReportsStmt.get(photoId) as { c: number }).c;
+  setReportCountStmt.run(count, photoId);
+
+  // Tier 1: any report pulls it from the slideshow (pool requires report_count = 0).
+  if (count >= 1) broadcastRemovedPhoto(photoId);
+
+  // Tier 2: a second distinct report hides it from the gallery too.
+  let hidden = false;
+  if (count >= 2) {
+    hideStmt.run(photoId);
+    hidden = true;
+  }
+
+  return { ok: true, reportCount: count, hidden };
+}

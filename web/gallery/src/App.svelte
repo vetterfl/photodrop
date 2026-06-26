@@ -1,0 +1,327 @@
+<script lang="ts">
+  type Item = { id: string; url: string; thumbUrl: string; mine: boolean; createdAt: string };
+
+  const TOKEN_KEY = 'photodrop_token';
+
+  let token = $state<string | null>(null);
+  let mode = $state<'loading' | 'upload' | 'gallery' | 'notfound'>('loading');
+  let guestName = $state<string | null>(null);
+  let photos = $state<Item[]>([]);
+  let tab = $state<'all' | 'mine'>('all');
+  let uploading = $state(false);
+  let uploadMsg = $state<string | null>(null);
+  let lightbox = $state<Item | null>(null);
+
+  const mineCount = $derived(photos.filter((p) => p.mine).length);
+  const shown = $derived(tab === 'mine' ? photos.filter((p) => p.mine) : photos);
+
+  async function load() {
+    const res = await fetch(`/api/g/${token}/photos`);
+    if (res.status === 404) {
+      mode = 'notfound';
+      return;
+    }
+    const data = await res.json();
+    guestName = data.guest?.name ?? null;
+    photos = data.photos;
+    mode = 'gallery';
+  }
+
+  async function uploadFiles(files: FileList | null) {
+    if (!files || files.length === 0) return;
+    uploading = true;
+    uploadMsg = null;
+    let lastToken = token;
+    let okCount = 0;
+    let rejected = 0;
+    for (const file of Array.from(files)) {
+      const fd = new FormData();
+      fd.append('file', file);
+      const url = lastToken ? `/api/upload?token=${lastToken}` : '/api/upload';
+      const res = await fetch(url, { method: 'POST', body: fd });
+      if (res.ok) {
+        const j = await res.json();
+        lastToken = j.token;
+        okCount++;
+      } else if (res.status === 415) {
+        rejected++;
+      } else if (res.status === 429) {
+        uploadMsg = 'Limit erreicht – bitte später nochmal.';
+        break;
+      }
+    }
+    uploading = false;
+
+    if (rejected > 0) uploadMsg = `${rejected} Datei(en) abgelehnt (nur Fotos, keine Videos/GIFs).`;
+
+    if (lastToken && lastToken !== token) {
+      // first-ever upload: adopt the new token and move into the gallery
+      token = lastToken;
+      localStorage.setItem(TOKEN_KEY, lastToken);
+      history.replaceState(null, '', `/g/${lastToken}`);
+    }
+    if (okCount > 0 || mode === 'gallery') await load();
+  }
+
+  async function del(item: Item) {
+    if (!confirm('Dieses Foto löschen?')) return;
+    const res = await fetch(`/api/g/${token}/photos/${item.id}`, { method: 'DELETE' });
+    if (res.ok) {
+      photos = photos.filter((p) => p.id !== item.id);
+      if (lightbox?.id === item.id) lightbox = null;
+    }
+  }
+
+  async function report(item: Item) {
+    if (!confirm('Dieses Foto den Veranstaltern melden?')) return;
+    const res = await fetch(`/api/g/${token}/photos/${item.id}/report`, { method: 'POST' });
+    if (res.ok) {
+      photos = photos.filter((p) => p.id !== item.id);
+      if (lightbox?.id === item.id) lightbox = null;
+      uploadMsg = 'Foto gemeldet. Danke!';
+    } else if (res.status === 400) {
+      uploadMsg = 'Eigene Fotos kannst du nicht melden.';
+    }
+  }
+
+  function onPick(e: Event) {
+    const input = e.target as HTMLInputElement;
+    uploadFiles(input.files);
+    input.value = '';
+  }
+
+  $effect(() => {
+    const m = location.pathname.match(/^\/g\/([^/?#]+)/);
+    if (m) {
+      token = decodeURIComponent(m[1]);
+      load();
+    } else {
+      const stored = localStorage.getItem(TOKEN_KEY);
+      if (stored) {
+        location.replace(`/g/${stored}`);
+      } else {
+        mode = 'upload';
+      }
+    }
+  });
+</script>
+
+<header>
+  <span class="logo">photodrop</span>
+  {#if mode === 'gallery'}
+    <label class="add">
+      <input type="file" accept="image/*" multiple hidden onchange={onPick} disabled={uploading} />
+      {uploading ? '…' : '+ Foto'}
+    </label>
+  {/if}
+</header>
+
+{#if uploadMsg}
+  <div class="toast">{uploadMsg}</div>
+{/if}
+
+{#if mode === 'loading'}
+  <div class="center muted">lädt…</div>
+{:else if mode === 'notfound'}
+  <div class="center">
+    <p>Diese Galerie gibt es nicht.</p>
+    <a class="btn" href="/">Foto hochladen</a>
+  </div>
+{:else if mode === 'upload'}
+  <div class="center upload-hero">
+    <h1>Teile deine Party-Fotos 🎉</h1>
+    <p class="muted">Lade Fotos hoch – sie erscheinen auf der Leinwand und in der Galerie.</p>
+    <label class="btn big">
+      <input type="file" accept="image/*" multiple hidden onchange={onPick} disabled={uploading} />
+      {uploading ? 'Lädt hoch…' : 'Fotos auswählen'}
+    </label>
+  </div>
+{:else}
+  <div class="tabs">
+    <button class:active={tab === 'all'} onclick={() => (tab = 'all')}>Alle ({photos.length})</button>
+    <button class:active={tab === 'mine'} onclick={() => (tab = 'mine')}>Meine ({mineCount})</button>
+  </div>
+
+  {#if shown.length === 0}
+    <div class="center muted">
+      {tab === 'mine' ? 'Du hast noch keine Fotos hochgeladen.' : 'Noch keine Fotos.'}
+    </div>
+  {:else}
+    <div class="grid">
+      {#each shown as p (p.id)}
+        <div class="cell">
+          <button class="thumb" onclick={() => (lightbox = p)} style:background-image={`url(${p.thumbUrl})`} aria-label="Foto ansehen"></button>
+          {#if p.mine}
+            <span class="badge">du</span>
+            <button class="del" onclick={() => del(p)} aria-label="Löschen">🗑</button>
+          {:else}
+            <button class="report" onclick={() => report(p)} aria-label="Melden">⚐</button>
+          {/if}
+        </div>
+      {/each}
+    </div>
+  {/if}
+{/if}
+
+{#if lightbox}
+  <div class="lb" onclick={() => (lightbox = null)} role="presentation">
+    <img src={lightbox.url} alt="Foto" />
+    {#if lightbox.mine}
+      <button class="lb-del" onclick={(e) => { e.stopPropagation(); del(lightbox!); }}>Löschen</button>
+    {:else}
+      <button class="lb-report" onclick={(e) => { e.stopPropagation(); report(lightbox!); }}>Melden</button>
+    {/if}
+  </div>
+{/if}
+
+<style>
+  :global(:root) { color-scheme: dark; }
+  :global(html, body) {
+    margin: 0;
+    background: #15110f;
+    color: #f4efec;
+    font-family: system-ui, -apple-system, sans-serif;
+  }
+  header {
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0.75rem 1rem;
+    background: rgba(21, 17, 15, 0.85);
+    backdrop-filter: blur(8px);
+    border-bottom: 1px solid #2a2220;
+  }
+  .logo {
+    font-weight: 800;
+    font-size: 1.25rem;
+    letter-spacing: -0.03em;
+    background: linear-gradient(120deg, #ff9d6c, #bb4e75);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  .add, .btn {
+    cursor: pointer;
+    border: none;
+    border-radius: 999px;
+    padding: 0.5rem 1rem;
+    font-weight: 600;
+    color: #fff;
+    background: linear-gradient(120deg, #ff9d6c, #bb4e75);
+  }
+  .btn.big { padding: 0.9rem 1.6rem; font-size: 1.1rem; display: inline-block; }
+  .tabs {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.75rem 1rem;
+  }
+  .tabs button {
+    background: #221b19;
+    color: #cbbfb9;
+    border: 1px solid #2f2522;
+    border-radius: 999px;
+    padding: 0.4rem 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .tabs button.active { background: #3a2a26; color: #fff; border-color: #5a3f38; }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
+    gap: 4px;
+    padding: 0 4px 4px;
+  }
+  .cell { position: relative; aspect-ratio: 1; }
+  .thumb {
+    width: 100%;
+    height: 100%;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    background-color: #221b19;
+    background-size: cover;
+    background-position: center;
+    border-radius: 6px;
+  }
+  .badge {
+    position: absolute;
+    left: 6px;
+    bottom: 6px;
+    font-size: 0.65rem;
+    background: rgba(0, 0, 0, 0.6);
+    padding: 1px 6px;
+    border-radius: 999px;
+  }
+  .del, .report {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    border: none;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    padding: 2px 6px;
+  }
+  .report { background: rgba(120, 80, 0, 0.7); }
+  .lb-report {
+    position: fixed;
+    bottom: 1.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #b8860b;
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    padding: 0.7rem 1.4rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .center {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1rem;
+    min-height: 60vh;
+    text-align: center;
+    padding: 1.5rem;
+  }
+  .upload-hero h1 { font-size: 1.6rem; margin: 0; }
+  .muted { color: #9a8c85; }
+  .toast {
+    margin: 0.5rem 1rem;
+    padding: 0.6rem 0.9rem;
+    background: #3a2422;
+    border: 1px solid #6b3b35;
+    border-radius: 8px;
+    font-size: 0.9rem;
+  }
+  .lb {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.92);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    z-index: 20;
+  }
+  .lb img { max-width: 96vw; max-height: 90vh; object-fit: contain; }
+  .lb-del {
+    position: fixed;
+    bottom: 1.5rem;
+    left: 50%;
+    transform: translateX(-50%);
+    background: #c0392b;
+    color: #fff;
+    border: none;
+    border-radius: 999px;
+    padding: 0.7rem 1.4rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+</style>

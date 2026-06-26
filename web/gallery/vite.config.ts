@@ -1,0 +1,17 @@
+import { defineConfig } from 'vite';
+import { svelte } from '@sveltejs/vite-plugin-svelte';
+
+const backend = 'http://localhost:3000';
+
+// Served from the site root by Fastify (/, /g/:token). Assets live at /assets/.
+export default defineConfig({
+  base: '/',
+  plugins: [svelte()],
+  build: { outDir: 'dist', emptyOutDir: true },
+  server: {
+    proxy: {
+      '/api': backend,
+      '/media': backend,
+    },
+  },
+});

@@ -1,0 +1,197 @@
+import { randomUUID } from 'node:crypto';
+import { db, hashPhone } from './db.js';
+
+export interface GuestRow {
+  token: string;
+  phone_hash: string | null;
+  display_name: string | null;
+  source: 'signal' | 'web';
+  created_at: string;
+  link_sent_at: string | null;
+}
+
+export interface PhotoRow {
+  id: string;
+  guest_token: string;
+  filename: string;
+  mime: string;
+  width: number | null;
+  height: number | null;
+  taken_at: string | null;
+  created_at: string;
+  status: 'visible' | 'hidden' | 'deleted';
+  report_count: number;
+  hidden_reason: string | null;
+}
+
+// --- guests ---
+
+const insertGuestStmt = db.prepare(
+  `INSERT INTO guests (token, phone_hash, display_name, source) VALUES (?, ?, ?, ?)`,
+);
+const getGuestByTokenStmt = db.prepare(`SELECT * FROM guests WHERE token = ?`);
+const getGuestByHashStmt = db.prepare(`SELECT * FROM guests WHERE phone_hash = ?`);
+const updateGuestNameStmt = db.prepare(`UPDATE guests SET display_name = ? WHERE token = ?`);
+const markLinkSentStmt = db.prepare(
+  `UPDATE guests SET link_sent_at = datetime('now') WHERE token = ?`,
+);
+
+export function getGuestByToken(token: string): GuestRow | undefined {
+  return getGuestByTokenStmt.get(token) as GuestRow | undefined;
+}
+
+export function getGuestByPhoneHash(hash: string): GuestRow | undefined {
+  return getGuestByHashStmt.get(hash) as GuestRow | undefined;
+}
+
+export function createGuest(
+  source: 'signal' | 'web',
+  phoneHash: string | null,
+  displayName: string | null,
+): GuestRow {
+  const token = randomUUID();
+  insertGuestStmt.run(token, phoneHash, displayName, source);
+  return getGuestByToken(token)!;
+}
+
+/** Set display_name only when we have a non-empty value and it changed. */
+export function refreshDisplayName(guest: GuestRow, name: string | undefined): void {
+  const trimmed = name?.trim();
+  if (trimmed && trimmed !== guest.display_name) {
+    updateGuestNameStmt.run(trimmed, guest.token);
+    guest.display_name = trimmed;
+  }
+}
+
+export function markLinkSent(token: string): void {
+  markLinkSentStmt.run(token);
+}
+
+/** Resolve a Signal sender (by hashed phone) to a guest, creating one if new. */
+export function getOrCreateSignalGuest(
+  phone: string,
+  displayName: string | undefined,
+): { guest: GuestRow; isNew: boolean } {
+  const hash = hashPhone(phone);
+  const existing = getGuestByPhoneHash(hash);
+  if (existing) {
+    refreshDisplayName(existing, displayName);
+    return { guest: existing, isNew: false };
+  }
+  return { guest: createGuest('signal', hash, displayName?.trim() || null), isNew: true };
+}
+
+// --- photos ---
+
+const insertPhotoStmt = db.prepare(
+  `INSERT INTO photos (id, guest_token, filename, mime, width, height, taken_at)
+   VALUES (?, ?, ?, ?, ?, ?, ?)`,
+);
+const getPhotoStmt = db.prepare(`SELECT * FROM photos WHERE id = ?`);
+const countRecentPhotosStmt = db.prepare(
+  `SELECT COUNT(*) AS c FROM photos
+   WHERE guest_token = ? AND created_at >= datetime('now', ?)`,
+);
+
+export interface NewPhoto {
+  id: string;
+  guestToken: string;
+  filename: string;
+  mime: string;
+  width: number;
+  height: number;
+  takenAt: string | null;
+}
+
+export function insertPhoto(p: NewPhoto): PhotoRow {
+  insertPhotoStmt.run(p.id, p.guestToken, p.filename, p.mime, p.width, p.height, p.takenAt);
+  return getPhotoStmt.get(p.id) as unknown as PhotoRow;
+}
+
+export function getPhoto(id: string): PhotoRow | undefined {
+  return getPhotoStmt.get(id) as PhotoRow | undefined;
+}
+
+/** Count of photos this guest created within the trailing window (e.g. '-1 hour'). */
+export function countRecentPhotos(guestToken: string, window = '-1 hour'): number {
+  const row = countRecentPhotosStmt.get(guestToken, window) as { c: number };
+  return row.c;
+}
+
+const slideshowPoolStmt = db.prepare(
+  `SELECT * FROM photos
+   WHERE status = 'visible' AND report_count = 0
+   ORDER BY created_at ASC`,
+);
+
+/** Photos eligible for the slideshow: visible and not yet reported. */
+export function getSlideshowPool(): PhotoRow[] {
+  return slideshowPoolStmt.all() as unknown as PhotoRow[];
+}
+
+const galleryPoolStmt = db.prepare(
+  `SELECT * FROM photos
+   WHERE status = 'visible' AND report_count < 2
+   ORDER BY created_at DESC`,
+);
+
+/** Photos visible in the guest gallery (drop out only at the 2nd report). */
+export function getGalleryPool(): PhotoRow[] {
+  return galleryPoolStmt.all() as unknown as PhotoRow[];
+}
+
+const markPhotoDeletedStmt = db.prepare(
+  `UPDATE photos SET status = 'deleted' WHERE id = ?`,
+);
+
+export function markPhotoDeleted(id: string): void {
+  markPhotoDeletedStmt.run(id);
+}
+
+// --- admin / moderation ---
+
+export interface AdminPhotoRow extends PhotoRow {
+  display_name: string | null;
+}
+
+const reviewQueueStmt = db.prepare(
+  `SELECT p.*, g.display_name FROM photos p
+   JOIN guests g ON g.token = p.guest_token
+   WHERE p.status = 'hidden'
+   ORDER BY p.created_at DESC`,
+);
+const allPhotosStmt = db.prepare(
+  `SELECT p.*, g.display_name FROM photos p
+   JOIN guests g ON g.token = p.guest_token
+   WHERE p.status != 'deleted'
+   ORDER BY p.created_at DESC`,
+);
+
+export function getReviewQueue(): AdminPhotoRow[] {
+  return reviewQueueStmt.all() as unknown as AdminPhotoRow[];
+}
+
+export function getAllPhotosAdmin(): AdminPhotoRow[] {
+  return allPhotosStmt.all() as unknown as AdminPhotoRow[];
+}
+
+const restorePhotoStmt = db.prepare(
+  `UPDATE photos SET status = 'visible', report_count = 0, hidden_reason = NULL WHERE id = ?`,
+);
+const deleteReportsStmt = db.prepare(`DELETE FROM reports WHERE photo_id = ?`);
+const deletePhotoRowStmt = db.prepare(`DELETE FROM photos WHERE id = ?`);
+
+/** Clear reports and make a photo visible again. */
+export function restorePhoto(id: string): void {
+  deleteReportsStmt.run(id);
+  restorePhotoStmt.run(id);
+}
+
+/** Permanently remove a photo's reports + row. Returns the row (for file cleanup). */
+export function hardDeletePhoto(id: string): PhotoRow | undefined {
+  const photo = getPhoto(id);
+  if (!photo) return undefined;
+  deleteReportsStmt.run(id);
+  deletePhotoRowStmt.run(id);
+  return photo;
+}

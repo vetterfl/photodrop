@@ -1,0 +1,128 @@
+import { spawn, type ChildProcess } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { config } from '../config.js';
+import { getOrCreateSignalGuest, markLinkSent } from '../repo.js';
+import { buildLink, ingestPhoto, type PhotoIngest } from './types.js';
+
+const signalDataDir =
+  process.env.SIGNAL_DATA_DIR || join(homedir(), '.local', 'share', 'signal-cli');
+
+export interface SignalAttachment {
+  id: string;
+  contentType?: string;
+  filename?: string;
+}
+
+export interface SignalEnvelope {
+  sourceNumber?: string;
+  sourceName?: string;
+  dataMessage?: { message?: string | null; attachments?: SignalAttachment[] };
+}
+
+/** Side-effecting hooks, injected so envelope handling is testable without a daemon. */
+export interface SignalDeps {
+  readAttachment: (att: SignalAttachment) => Promise<Buffer>;
+  reply: (recipient: string, message: string) => void;
+}
+
+/** Photos only — drop gifs and anything non-image (stickers/voice/video/docs). */
+function isAcceptableImage(att: SignalAttachment): boolean {
+  const ct = att.contentType ?? '';
+  return ct.startsWith('image/') && ct !== 'image/gif';
+}
+
+/**
+ * Process one inbound Signal envelope: ingest its image attachments and, for a
+ * first-time sender, reply with their gallery link.
+ */
+export async function handleEnvelope(env: SignalEnvelope, deps: SignalDeps): Promise<void> {
+  const phone = env.sourceNumber;
+  if (!phone) return;
+
+  const attachments = (env.dataMessage?.attachments ?? []).filter(isAcceptableImage);
+  if (attachments.length === 0) return; // text/sticker/voice/gif/video → ignore
+
+  const { guest, isNew } = getOrCreateSignalGuest(phone, env.sourceName);
+
+  let anyAccepted = false;
+  for (const att of attachments) {
+    let buffer: Buffer;
+    try {
+      buffer = await deps.readAttachment(att);
+    } catch {
+      continue;
+    }
+    const outcome = await ingestPhoto(guest, buffer, att.filename ?? 'signal.jpg');
+    if (outcome.accepted) anyAccepted = true;
+  }
+
+  if (anyAccepted && (isNew || !guest.link_sent_at)) {
+    deps.reply(phone, config.botReplyTemplate.replace('{link}', buildLink(guest.token)));
+    markLinkSent(guest.token);
+  }
+}
+
+/**
+ * Spawns `signal-cli -a <number> jsonRpc` and bridges its newline-delimited
+ * JSON-RPC `receive` notifications into the shared ingest path.
+ */
+export function createSignalIngest(): PhotoIngest {
+  let child: ChildProcess | null = null;
+  let stdoutBuf = '';
+
+  function sendRpc(method: string, params: unknown): void {
+    child?.stdin?.write(`${JSON.stringify({ jsonrpc: '2.0', method, params, id: randomUUID() })}\n`);
+  }
+
+  const deps: SignalDeps = {
+    readAttachment: (att) => readFile(join(signalDataDir, 'attachments', att.id)),
+    reply: (recipient, message) => sendRpc('send', { recipient: [recipient], message }),
+  };
+
+  function handleLine(line: string): void {
+    let msg: { method?: string; params?: { envelope?: SignalEnvelope } };
+    try {
+      msg = JSON.parse(line);
+    } catch {
+      return;
+    }
+    if (msg.method === 'receive' && msg.params?.envelope) {
+      handleEnvelope(msg.params.envelope, deps).catch((err) =>
+        console.error('[signal] ingest error', err),
+      );
+    }
+  }
+
+  function onData(chunk: Buffer): void {
+    stdoutBuf += chunk.toString('utf8');
+    let nl: number;
+    while ((nl = stdoutBuf.indexOf('\n')) >= 0) {
+      const line = stdoutBuf.slice(0, nl).trim();
+      stdoutBuf = stdoutBuf.slice(nl + 1);
+      if (line) handleLine(line);
+    }
+  }
+
+  return {
+    async start() {
+      if (!config.signalEnabled) {
+        console.log('[signal] disabled (SIGNAL_ENABLED=false) — web upload only');
+        return;
+      }
+      console.log(`[signal] starting signal-cli for ${config.signalNumber}`);
+      child = spawn(config.signalCliPath, ['-a', config.signalNumber, 'jsonRpc'], {
+        stdio: ['pipe', 'pipe', 'pipe'],
+      });
+      child.stdout?.on('data', onData);
+      child.stderr?.on('data', (d: Buffer) => process.stderr.write(`[signal-cli] ${d}`));
+      child.on('exit', (code) => console.error(`[signal] signal-cli exited with code ${code}`));
+    },
+    async stop() {
+      child?.kill();
+      child = null;
+    },
+  };
+}

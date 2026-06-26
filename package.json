@@ -1,0 +1,40 @@
+{
+  "name": "photodrop",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Self-hosted garden-party photo system: Signal/web ingest, slideshow display, guest gallery, admin moderation.",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "dev": "tsx watch --disable-warning=ExperimentalWarning src/server/index.ts",
+    "start": "node --disable-warning=ExperimentalWarning --import tsx src/server/index.ts",
+    "build:web": "npm run build --workspaces --if-present",
+    "build": "npm run build:web",
+    "typecheck": "tsc --noEmit",
+    "test": "DATA_DIR=$(mktemp -d) HASH_SALT=${HASH_SALT:-test-salt} ADMIN_PASS=${ADMIN_PASS:-test} node --disable-warning=ExperimentalWarning --import tsx --test 'test/**/*.test.ts'"
+  },
+  "workspaces": [
+    "web/slideshow",
+    "web/gallery",
+    "web/admin"
+  ],
+  "dependencies": {
+    "@fastify/basic-auth": "^6.0.3",
+    "@fastify/multipart": "^9.0.3",
+    "@fastify/static": "^8.1.1",
+    "@fastify/websocket": "^11.0.2",
+    "archiver": "^7.0.1",
+    "dotenv": "^16.4.7",
+    "exif-reader": "^2.0.1",
+    "fastify": "^5.2.1",
+    "sharp": "^0.33.5"
+  },
+  "devDependencies": {
+    "@types/archiver": "^6.0.3",
+    "@types/node": "^22.13.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}
