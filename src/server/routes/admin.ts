@@ -10,6 +10,7 @@ import {
   getGuestsWithCounts,
   getPhoto,
   getReviewQueue,
+  getSlideshowPhoto,
   getStats,
   hardDeletePhoto,
   markLinkSent,
@@ -74,8 +75,8 @@ export async function adminPlugin(app: FastifyInstance, opts: AdminOpts): Promis
     const { id } = req.params as { id: string };
     if (!getPhoto(id)) return reply.code(404).send({ error: 'not_found' });
     restorePhoto(id);
-    const fresh = getPhoto(id);
-    if (fresh) broadcastNewPhoto(fresh); // re-add to the live slideshow
+    const fresh = getSlideshowPhoto(id);
+    if (fresh) broadcastNewPhoto(fresh); // re-add to the live slideshow (with name)
     return { ok: true };
   });
 

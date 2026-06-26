@@ -118,15 +118,30 @@ export function countRecentPhotos(guestToken: string, window = '-1 hour'): numbe
   return row.c;
 }
 
+export interface SlideshowPhotoRow extends PhotoRow {
+  display_name: string | null;
+}
+
 const slideshowPoolStmt = db.prepare(
-  `SELECT * FROM photos
-   WHERE status = 'visible' AND report_count = 0
-   ORDER BY created_at ASC`,
+  `SELECT p.*, g.display_name FROM photos p
+   JOIN guests g ON g.token = p.guest_token
+   WHERE p.status = 'visible' AND p.report_count = 0
+   ORDER BY p.created_at ASC`,
+);
+const slideshowPhotoStmt = db.prepare(
+  `SELECT p.*, g.display_name FROM photos p
+   JOIN guests g ON g.token = p.guest_token
+   WHERE p.id = ?`,
 );
 
-/** Photos eligible for the slideshow: visible and not yet reported. */
-export function getSlideshowPool(): PhotoRow[] {
-  return slideshowPoolStmt.all() as unknown as PhotoRow[];
+/** Photos eligible for the slideshow: visible and not yet reported (with guest name). */
+export function getSlideshowPool(): SlideshowPhotoRow[] {
+  return slideshowPoolStmt.all() as unknown as SlideshowPhotoRow[];
+}
+
+/** Single photo joined with its guest's display name (for live broadcasts). */
+export function getSlideshowPhoto(id: string): SlideshowPhotoRow | undefined {
+  return slideshowPhotoStmt.get(id) as unknown as SlideshowPhotoRow | undefined;
 }
 
 const galleryPoolStmt = db.prepare(

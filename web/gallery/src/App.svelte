@@ -2,9 +2,11 @@
   type Item = { id: string; url: string; thumbUrl: string; mine: boolean; createdAt: string };
 
   const TOKEN_KEY = 'photodrop_token';
+  const NAME_KEY = 'photodrop_name';
 
   let token = $state<string | null>(null);
   let mode = $state<'loading' | 'upload' | 'gallery' | 'notfound'>('loading');
+  let name = $state('');
   let guestName = $state<string | null>(null);
   let photos = $state<Item[]>([]);
   let tab = $state<'all' | 'mine'>('all');
@@ -31,12 +33,15 @@
     if (!files || files.length === 0) return;
     uploading = true;
     uploadMsg = null;
+    const trimmedName = name.trim();
+    if (trimmedName) localStorage.setItem(NAME_KEY, trimmedName);
     let lastToken = token;
     let okCount = 0;
     let rejected = 0;
     for (const file of Array.from(files)) {
       const fd = new FormData();
       fd.append('file', file);
+      if (trimmedName) fd.append('name', trimmedName);
       const url = lastToken ? `/api/upload?token=${lastToken}` : '/api/upload';
       const res = await fetch(url, { method: 'POST', body: fd });
       if (res.ok) {
@@ -91,6 +96,7 @@
   }
 
   $effect(() => {
+    name = localStorage.getItem(NAME_KEY) ?? '';
     const m = location.pathname.match(/^\/g\/([^/?#]+)/);
     if (m) {
       token = decodeURIComponent(m[1]);
@@ -131,6 +137,7 @@
   <div class="center upload-hero">
     <h1>Teile deine Party-Fotos 🎉</h1>
     <p class="muted">Lade Fotos hoch – sie erscheinen auf der Leinwand und in der Galerie.</p>
+    <input class="name-input" type="text" bind:value={name} maxlength="60" placeholder="Dein Name (optional)" />
     <label class="btn big">
       <input type="file" accept="image/*" multiple hidden onchange={onPick} disabled={uploading} />
       {uploading ? 'Lädt hoch…' : 'Fotos auswählen'}
@@ -292,6 +299,17 @@
     padding: 1.5rem;
   }
   .upload-hero h1 { font-size: 1.6rem; margin: 0; }
+  .name-input {
+    width: min(320px, 80vw);
+    background: #221b19;
+    border: 1px solid #34281f;
+    border-radius: 999px;
+    padding: 0.75rem 1.1rem;
+    color: #f4efec;
+    font-size: 1rem;
+    text-align: center;
+  }
+  .name-input::placeholder { color: #8a7c75; }
   .muted { color: #9a8c85; }
   .toast {
     margin: 0.5rem 1rem;

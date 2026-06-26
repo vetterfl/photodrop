@@ -53,6 +53,6 @@ export async function ingestPhoto(
     takenAt: processed.takenAt,
   });
 
-  broadcastNewPhoto(photo);
+  broadcastNewPhoto({ ...photo, display_name: guest.display_name });
   return { accepted: true, photo };
 }

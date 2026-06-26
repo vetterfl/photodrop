@@ -7,3 +7,8 @@ data/
 .DS_Store
 web/*/dist/
 web/*/node_modules/
+
+# editor swap files
+*.swp
+*.swo
+*~

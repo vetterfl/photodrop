@@ -25,17 +25,18 @@ function broadcast(msg: unknown): void {
 }
 
 /** Shape sent to slideshow clients for a single photo. */
-export function photoPayload(p: PhotoRow) {
+export function photoPayload(p: PhotoRow & { display_name?: string | null }) {
   return {
     id: p.id,
     url: `/media/${p.guest_token}/${p.filename}`,
     width: p.width,
     height: p.height,
     createdAt: p.created_at,
+    name: p.display_name ?? null,
   };
 }
 
-export function broadcastNewPhoto(p: PhotoRow): void {
+export function broadcastNewPhoto(p: PhotoRow & { display_name?: string | null }): void {
   broadcast({ type: 'new-photo', photo: photoPayload(p) });
 }
 

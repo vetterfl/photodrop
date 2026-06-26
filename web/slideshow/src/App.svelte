@@ -1,6 +1,11 @@
 <script lang="ts">
-  type Photo = { id: string; url: string; width: number; height: number; createdAt: string };
+  type Photo = { id: string; url: string; width: number; height: number; createdAt: string; name: string | null };
   type Settings = { projectName: string; projectMotto: string; slideshowMinMs: number; slideshowMaxMs: number };
+
+  // Each older photo (by recency rank) gets this fraction of the next-newer one's
+  // weight. 0.78 → newest ~22% per tick regardless of pool size (≈9× uniform in a
+  // big pool), so fresh uploads surface fast; older photos still appear occasionally.
+  const RECENCY_BIAS = 0.78;
 
   let minMs = $state(5000);
   let maxMs = $state(8000);
@@ -12,6 +17,7 @@
   let photoB = $state<Photo | null>(null);
   let showA = $state(true);
   let connected = $state(false);
+  let currentName = $state<string | null>(null);
 
   function applySettings(s: Partial<Settings> | null) {
     if (!s) return;
@@ -48,23 +54,28 @@
     if (currentId === id) advance(); // it's on screen now → move on
   }
 
-  /** Recency-weighted random pick (pool is sorted oldest→newest), no immediate repeat. */
+  /**
+   * Recency-weighted random pick (pool is sorted oldest→newest), no immediate
+   * repeat. Weight decays geometrically from the newest, so a fresh upload is
+   * strongly favoured while older photos still surface occasionally.
+   */
   function pickNext(): Photo | null {
     if (pool.length === 0) return null;
     const candidates = pool.length > 1 ? pool.filter((p) => p.id !== currentId) : pool;
+    const n = candidates.length;
     let total = 0;
-    const weights = candidates.map((_, i) => {
-      const w = i + 1; // newer (later) photos weighted higher
-      total += w;
+    const cum = candidates.map((_, i) => {
+      total += Math.pow(RECENCY_BIAS, n - 1 - i); // rank 0 = newest → weight 1
       return total;
     });
     const r = Math.random() * total;
-    const idx = weights.findIndex((cum) => r <= cum);
-    return candidates[idx === -1 ? candidates.length - 1 : idx];
+    const idx = cum.findIndex((c) => r <= c);
+    return candidates[idx === -1 ? n - 1 : idx];
   }
 
   function show(p: Photo) {
     currentId = p.id;
+    currentName = p.name;
     // load into the hidden layer, then flip for a clean crossfade
     const img = new Image();
     img.onload = () => {
@@ -80,7 +91,10 @@
     if (timer) clearTimeout(timer);
     const next = forced ?? pickNext();
     if (next) show(next);
-    else currentId = null;
+    else {
+      currentId = null;
+      currentName = null;
+    }
     scheduleNext();
   }
 
@@ -137,6 +151,10 @@
     <span class="brand-name">{projectName}</span>
     {#if projectMotto}<span class="brand-motto">{projectMotto}</span>{/if}
   </div>
+
+  {#if currentName && !empty}
+    <div class="credit">📷 {currentName}</div>
+  {/if}
 
   {#if empty}
     <div class="splash">
@@ -230,6 +248,21 @@
     font-weight: 500;
     color: #f4efec;
     opacity: 0.92;
+  }
+  .credit {
+    position: absolute;
+    bottom: clamp(0.9rem, 3vh, 2.5rem);
+    left: clamp(0.9rem, 2.5vw, 2.5rem);
+    z-index: 3;
+    font-size: clamp(1rem, 2vw, 1.7rem);
+    font-weight: 600;
+    color: #fff;
+    padding: 0.35em 0.8em;
+    background: rgba(0, 0, 0, 0.45);
+    border-radius: 999px;
+    backdrop-filter: blur(6px);
+    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
+    pointer-events: none;
   }
   .offline {
     position: absolute;
