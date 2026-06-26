@@ -94,6 +94,13 @@
     alert(`Link für ${name ?? 'Gast'} (kopiert):\n\n${data.link}`);
   }
 
+  async function deleteGuest(g: Guest) {
+    const label = g.name ?? 'diesen Gast';
+    if (!confirm(`${label} und alle ${g.photoCount} Foto(s) endgültig entfernen?`)) return;
+    await fetch(`/api/admin/guests/${g.token}`, { method: 'DELETE' });
+    await reload();
+  }
+
   $effect(() => {
     tab; // re-run on tab change
     reload();
@@ -108,7 +115,7 @@
 {#if stats}
   <section class="stats">
     <div class="stat"><b>{stats.photos.active}</b><span>Fotos sichtbar/aktiv</span></div>
-    <div class="stat"><b>{stats.photos.hidden}</b><span>versteckt (Queue)</span></div>
+    <div class="stat"><b>{stats.photos.hidden}</b><span>versteckt (2+ Meldungen)</span></div>
     <div class="stat"><b>{stats.guests.total}</b><span>Gäste ({stats.guests.signal}× Signal · {stats.guests.web}× Web)</span></div>
     <div class="stat"><b>{stats.reports}</b><span>Meldungen</span></div>
     <div class="stat"><b>{stats.lastHour}</b><span>Fotos letzte Stunde</span></div>
@@ -141,7 +148,10 @@
             <td>{g.photoCount}</td>
             <td>{g.linkSent ? '✓' : '—'}</td>
             <td class="muted small">{new Date(g.createdAt + 'Z').toLocaleString('de-DE')}</td>
-            <td><button class="btn ghost" onclick={() => resend(g.token, g.name)}>Link</button></td>
+            <td class="actions">
+              <button class="btn ghost" onclick={() => resend(g.token, g.name)}>Link</button>
+              <button class="btn danger" onclick={() => deleteGuest(g)}>Löschen</button>
+            </td>
           </tr>
         {/each}
       </tbody>
@@ -191,8 +201,10 @@
             <span>{new Date(p.createdAt + 'Z').toLocaleString('de-DE')}</span>
           </div>
           <div class="actions">
-            {#if p.status === 'hidden'}
-              <button class="btn ok" onclick={() => restore(p)}>Wiederherstellen</button>
+            {#if p.status === 'hidden' || p.reportCount > 0}
+              <button class="btn ok" onclick={() => restore(p)}>
+                {p.status === 'hidden' ? 'Wiederherstellen' : 'Meldung verwerfen'}
+              </button>
             {/if}
             <button class="btn danger" onclick={() => hardDelete(p)}>Löschen</button>
             <button class="btn ghost" onclick={() => resend(p.guestToken, p.guestName)}>Link</button>

@@ -172,8 +172,8 @@ export interface AdminPhotoRow extends PhotoRow {
 const reviewQueueStmt = db.prepare(
   `SELECT p.*, g.display_name FROM photos p
    JOIN guests g ON g.token = p.guest_token
-   WHERE p.status = 'hidden'
-   ORDER BY p.created_at DESC`,
+   WHERE p.report_count >= 1 AND p.status != 'deleted'
+   ORDER BY p.report_count DESC, p.created_at DESC`,
 );
 const allPhotosStmt = db.prepare(
   `SELECT p.*, g.display_name FROM photos p
@@ -277,4 +277,59 @@ const guestsWithCountsStmt = db.prepare(
 /** All registered guests (clients) with their non-deleted photo counts. */
 export function getGuestsWithCounts(): GuestStatRow[] {
   return guestsWithCountsStmt.all() as unknown as GuestStatRow[];
+}
+
+const guestPhotosStmt = db.prepare(`SELECT * FROM photos WHERE guest_token = ?`);
+const deleteReportsByReporterStmt = db.prepare(`DELETE FROM reports WHERE reporter_token = ?`);
+const deleteGuestStmt = db.prepare(`DELETE FROM guests WHERE token = ?`);
+const reportedPhotoIdsStmt = db.prepare(`SELECT DISTINCT photo_id FROM reports WHERE reporter_token = ?`);
+const countPhotoReportsStmt = db.prepare(`SELECT COUNT(*) AS c FROM reports WHERE photo_id = ?`);
+const setReportCountStmt = db.prepare(`UPDATE photos SET report_count = ? WHERE id = ?`);
+const unhideStmt = db.prepare(
+  `UPDATE photos SET status = 'visible', hidden_reason = NULL WHERE id = ? AND status = 'hidden'`,
+);
+
+export interface DeleteGuestResult {
+  deletedPhotos: PhotoRow[];
+  /** Photos that became slideshow-eligible again after this guest's reports went away. */
+  reAddIds: string[];
+}
+
+/**
+ * Permanently remove a guest and everything tied to them: their photos (rows +
+ * reports on those photos) and any reports they filed. Reports they filed on
+ * *other* people's photos are removed too, and those photos' cached report_count
+ * is recomputed (un-hiding / re-adding to the slideshow as the count drops).
+ * Single transaction, FK-safe ordering.
+ */
+export function deleteGuest(token: string): DeleteGuestResult {
+  const photos = guestPhotosStmt.all(token) as unknown as PhotoRow[];
+  const deletedIds = new Set(photos.map((p) => p.id));
+  const affected = (reportedPhotoIdsStmt.all(token) as Array<{ photo_id: string }>)
+    .map((r) => r.photo_id)
+    .filter((id) => !deletedIds.has(id));
+  const reAddIds: string[] = [];
+
+  db.exec('BEGIN');
+  try {
+    deleteReportsByReporterStmt.run(token); // reports this guest filed on others
+    for (const p of photos) {
+      deleteReportsStmt.run(p.id); // reports on this guest's photos
+      deletePhotoRowStmt.run(p.id);
+    }
+    deleteGuestStmt.run(token);
+
+    for (const id of affected) {
+      const c = (countPhotoReportsStmt.get(id) as { c: number }).c;
+      setReportCountStmt.run(c, id);
+      if (c < 2) unhideStmt.run(id); // back into the gallery
+      const ph = getPhoto(id);
+      if (ph && ph.status === 'visible' && c === 0) reAddIds.push(id); // back on the slideshow
+    }
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return { deletedPhotos: photos, reAddIds };
 }

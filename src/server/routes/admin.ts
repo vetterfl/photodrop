@@ -5,6 +5,7 @@ import type { FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { config } from '../config.js';
 import {
+  deleteGuest,
   getAllPhotosAdmin,
   getGuestByToken,
   getGuestsWithCounts,
@@ -87,6 +88,21 @@ export async function adminPlugin(app: FastifyInstance, opts: AdminOpts): Promis
     await removeStoredPhoto(photo.guest_token, photo.filename);
     broadcastRemovedPhoto(id);
     return { ok: true };
+  });
+
+  app.delete('/api/admin/guests/:token', async (req, reply) => {
+    const { token } = req.params as { token: string };
+    if (!getGuestByToken(token)) return reply.code(404).send({ error: 'unknown_token' });
+    const { deletedPhotos, reAddIds } = deleteGuest(token);
+    for (const p of deletedPhotos) {
+      await removeStoredPhoto(p.guest_token, p.filename);
+      broadcastRemovedPhoto(p.id);
+    }
+    for (const id of reAddIds) {
+      const fresh = getSlideshowPhoto(id);
+      if (fresh) broadcastNewPhoto(fresh); // reports gone → back on the slideshow
+    }
+    return { ok: true, deletedPhotos: deletedPhotos.length };
   });
 
   app.post('/api/admin/guests/:token/resend', async (req, reply) => {
