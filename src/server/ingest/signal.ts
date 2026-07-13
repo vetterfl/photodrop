@@ -17,7 +17,9 @@ export interface SignalAttachment {
 }
 
 export interface SignalEnvelope {
-  sourceNumber?: string;
+  source?: string;
+  sourceNumber?: string | null;
+  sourceUuid?: string;
   sourceName?: string;
   dataMessage?: { message?: string | null; attachments?: SignalAttachment[] };
 }
@@ -39,13 +41,16 @@ function isAcceptableImage(att: SignalAttachment): boolean {
  * first-time sender, reply with their gallery link.
  */
 export async function handleEnvelope(env: SignalEnvelope, deps: SignalDeps): Promise<void> {
-  const phone = env.sourceNumber;
-  if (!phone) return;
+  // Signal's phone-number privacy usually hides the number (sourceNumber=null),
+  // leaving only the sender's ACI/UUID. That UUID is a stable per-account id, so
+  // use it as the identity when the number isn't shared. Reply goes to the same id.
+  const sender = env.sourceNumber || env.sourceUuid || env.source;
+  if (!sender) return;
 
   const attachments = (env.dataMessage?.attachments ?? []).filter(isAcceptableImage);
   if (attachments.length === 0) return; // text/sticker/voice/gif/video → ignore
 
-  const { guest, isNew } = getOrCreateSignalGuest(phone, env.sourceName);
+  const { guest, isNew } = getOrCreateSignalGuest(sender, env.sourceName);
 
   let anyAccepted = false;
   for (const att of attachments) {
@@ -60,7 +65,7 @@ export async function handleEnvelope(env: SignalEnvelope, deps: SignalDeps): Pro
   }
 
   if (anyAccepted && (isNew || !guest.link_sent_at)) {
-    deps.reply(phone, config.botReplyTemplate.replace('{link}', buildLink(guest.token)));
+    deps.reply(sender, config.botReplyTemplate.replace('{link}', buildLink(guest.token)));
     markLinkSent(guest.token);
   }
 }

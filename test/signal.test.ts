@@ -40,6 +40,22 @@ test('photo from a new Signal sender creates a guest and replies with the link',
   assert.equal(replies[0]!.recipient, phone);
 });
 
+test('number-privacy sender (sourceNumber=null) is identified by UUID', async () => {
+  // Signal hides the phone number; only the ACI/UUID is present. Identity + reply
+  // must fall back to it instead of dropping the message.
+  const uuid = '57cbc47d-5283-43de-8556-251ad699bf41';
+  const { deps, replies } = mkDeps();
+  await handleEnvelope(
+    env({ source: uuid, sourceNumber: null, sourceUuid: uuid, sourceName: 'Flo', dataMessage: { attachments: [{ id: 'u', contentType: 'image/png' }] } }),
+    deps,
+  );
+  const g = getGuestByPhoneHash(hashPhone(uuid));
+  assert.ok(g, 'guest created from UUID');
+  assert.equal(g!.display_name, 'Flo');
+  assert.equal(replies.length, 1, 'reply sent to the UUID');
+  assert.equal(replies[0]!.recipient, uuid);
+});
+
 test('a second photo from the same sender does not resend the link', async () => {
   const phone = '+4915112340002';
   let r = mkDeps();
