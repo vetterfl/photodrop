@@ -1,0 +1,70 @@
+# photodrop — Signal-enabled image.
+#
+# Same app as Dockerfile, PLUS a Java 21 runtime + signal-cli so the backend can
+# spawn "signal-cli -a <number> jsonRpc" (see src/server/ingest/signal.ts).
+# The Signal account lives on the /data volume via XDG_DATA_HOME, so it is shared
+# between one-off registration commands and the running daemon, and it persists.
+#
+# Register a number before enabling Signal — see scripts/signal-register.md.
+
+# ---- build stage: install deps + build the three Vite SPAs ----
+FROM node:25-bookworm-slim AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+COPY web/slideshow/package.json ./web/slideshow/
+COPY web/gallery/package.json ./web/gallery/
+COPY web/admin/package.json ./web/admin/
+RUN npm ci
+COPY . .
+RUN npm run build
+
+# ---- runtime stage: Node + Java 25 + signal-cli ----
+FROM node:25-bookworm-slim AS runtime
+ARG SIGNAL_CLI_VERSION=0.14.6
+
+# Temurin JRE 25 (Adoptium apt) + signal-cli release tarball. signal-cli 0.14.x
+# is compiled for Java 25 (class file v69). Build tools are purged in the same
+# layer to keep the image lean.
+RUN set -eux; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends wget gnupg ca-certificates; \
+    mkdir -p /etc/apt/keyrings; \
+    wget -qO - https://packages.adoptium.net/artifactory/api/gpg/key/public \
+      | gpg --dearmor -o /etc/apt/keyrings/adoptium.gpg; \
+    echo "deb [signed-by=/etc/apt/keyrings/adoptium.gpg] https://packages.adoptium.net/artifactory/deb bookworm main" \
+      > /etc/apt/sources.list.d/adoptium.list; \
+    apt-get update; \
+    apt-get install -y --no-install-recommends temurin-25-jre; \
+    wget -qO /tmp/signal-cli.tar.gz \
+      "https://github.com/AsamK/signal-cli/releases/download/v${SIGNAL_CLI_VERSION}/signal-cli-${SIGNAL_CLI_VERSION}.tar.gz"; \
+    tar xf /tmp/signal-cli.tar.gz -C /opt; \
+    ln -sf "/opt/signal-cli-${SIGNAL_CLI_VERSION}/bin/signal-cli" /usr/local/bin/signal-cli; \
+    rm -f /tmp/signal-cli.tar.gz; \
+    apt-get purge -y wget gnupg; apt-get autoremove -y; rm -rf /var/lib/apt/lists/*; \
+    signal-cli --version
+
+ENV NODE_ENV=production
+ENV DATA_DIR=/data
+# Signal account dir lives on the volume and is shared with the app.
+# signal-cli (no --config) resolves its data dir from XDG_DATA_HOME/signal-cli;
+# SIGNAL_DATA_DIR tells the app where to read attachments from — keep them equal.
+ENV XDG_DATA_HOME=/data/signal
+ENV SIGNAL_DATA_DIR=/data/signal/signal-cli
+ENV SIGNAL_CLI_PATH=/usr/local/bin/signal-cli
+WORKDIR /app
+
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/package.json ./package.json
+COPY --from=build /app/tsconfig.json ./tsconfig.json
+COPY --from=build /app/src ./src
+COPY --from=build /app/web ./web
+
+# Photos + sqlite + signal account all under /data (mount a volume over it).
+RUN mkdir -p /data/signal && chown -R node:node /data
+USER node
+
+EXPOSE 3000
+HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:'+(process.env.PORT||3000)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+
+CMD ["npm", "start"]

@@ -12,3 +12,7 @@ web/*/node_modules/
 *.swp
 *.swo
 *~
+
+# host-specific deployment (kralle) — not committed
+compose.kralle.yaml
+scripts/deploy-kralle.sh

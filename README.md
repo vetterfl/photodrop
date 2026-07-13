@@ -3,8 +3,8 @@
 Self-hosted photo system for a single-night garden party. Guests send photos via
 **Signal** (or a **QR web-upload** fallback); photos appear on a fullscreen
 **slideshow** and in a self-service **smartphone gallery**, with **admin
-moderation**. Runs entirely on one local server-PC on the party WiFi — no cloud,
-no Docker.
+moderation**. Runs entirely on one local server-PC on the party WiFi — no cloud.
+Run it straight with Node, or in a container (see **Docker** below).
 
 See `PLAN.md` for the full architecture and decisions, `CLAUDE.md` for the
 binding requirements, and `scripts/register-signal.md` for Signal setup.
@@ -26,6 +26,26 @@ npm start                 # serves everything on PORT (default 3000)
 
 For development with hot-reloading frontends, run `npm run dev` (backend) and
 `npm run dev` inside a `web/*` folder (Vite dev server, proxies to the backend).
+
+## Docker
+
+```bash
+cp .env.example .env      # then edit: HASH_SALT, ADMIN_PASS, PUBLIC_BASE_URL, …
+docker compose up -d --build
+```
+
+Serves everything on port 3000. Photos + sqlite live in the `photodrop-data`
+named volume (the container runs as a non-root user, so a named volume is used
+rather than a host bind mount). Export after the party:
+
+```bash
+docker compose cp photodrop:/data ./export
+```
+
+**Signal is off in the container** (`SIGNAL_ENABLED=false`): `signal-cli` (Java)
+is not baked into the image, so the Docker path is web-upload / QR only. For
+Signal ingest, run the Node process directly on the host with `signal-cli`
+installed (see `scripts/register-signal.md`).
 
 ## URLs
 

@@ -1,0 +1,13 @@
+.git
+node_modules
+web/*/node_modules
+web/*/dist
+data
+.env
+*.log
+*.swp
+*.swo
+*~
+Dockerfile
+.dockerignore
+compose.yaml

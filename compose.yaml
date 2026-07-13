@@ -1,0 +1,31 @@
+# photodrop deployment.
+#
+#   cp .env.example .env   # then set HASH_SALT + ADMIN_PASS
+#   docker compose up -d --build
+#
+# Web upload (QR) works out of the box. Signal ingest is OFF by default — it
+# needs signal-cli (Java) which is not baked into this image; leave
+# SIGNAL_ENABLED=false for a web-only deployment.
+services:
+  photodrop:
+    build: .
+    image: photodrop
+    container_name: photodrop
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    env_file:
+      - .env
+    environment:
+      # Force the in-container data path regardless of DATA_DIR in .env.
+      DATA_DIR: /data
+      PORT: "3000"
+      SIGNAL_ENABLED: "false"
+    volumes:
+      # Named volume: inherits the image's node-owned /data, so the non-root
+      # container can write. Export after the party with:
+      #   docker compose cp photodrop:/data ./export
+      - photodrop-data:/data
+
+volumes:
+  photodrop-data:
