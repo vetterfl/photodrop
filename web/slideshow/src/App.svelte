@@ -1,11 +1,19 @@
 <script lang="ts">
+  import { backOut, cubicIn } from 'svelte/easing';
+
   type Photo = { id: string; url: string; width: number; height: number; createdAt: string; name: string | null };
   type Settings = { projectName: string; projectMotto: string; slideshowMinMs: number; slideshowMaxMs: number };
+  type Card = { key: number; photo: Photo; rot: number; dx: number; dy: number };
 
   // Each older photo (by recency rank) gets this fraction of the next-newer one's
-  // weight. 0.78 → newest ~22% per tick regardless of pool size (≈9× uniform in a
-  // big pool), so fresh uploads surface fast; older photos still appear occasionally.
+  // weight. 0.78 → newest ~22% per tick regardless of pool size, so fresh uploads
+  // surface fast; older photos still appear occasionally.
   const RECENCY_BIAS = 0.78;
+  // How many polaroids stay on the pile before the oldest slides off the back.
+  const STACK_CAP = 6;
+
+  const reduceMotion =
+    typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let minMs = $state(5000);
   let maxMs = $state(8000);
@@ -13,11 +21,8 @@
   let projectMotto = $state('');
 
   let pool = $state<Photo[]>([]);
-  let photoA = $state<Photo | null>(null);
-  let photoB = $state<Photo | null>(null);
-  let showA = $state(true);
+  let stack = $state<Card[]>([]);
   let connected = $state(false);
-  let currentName = $state<string | null>(null);
 
   function applySettings(s: Partial<Settings> | null) {
     if (!s) return;
@@ -36,28 +41,27 @@
   }
 
   let currentId: string | null = null;
+  let seq = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
-
   const byId = new Set<string>();
 
   function addToPool(p: Photo) {
     if (byId.has(p.id)) return;
     byId.add(p.id);
     pool.push(p);
-    // first photo ever → start immediately
-    if (!currentId) advance(p);
+    if (!currentId) advance(p); // first photo ever → toss it on right away
   }
 
   function removeFromPool(id: string) {
     byId.delete(id);
     pool = pool.filter((p) => p.id !== id);
-    if (currentId === id) advance(); // it's on screen now → move on
+    stack = stack.filter((c) => c.photo.id !== id); // if it's on the pile, take it off
+    if (currentId === id) advance();
   }
 
   /**
-   * Recency-weighted random pick (pool is sorted oldest→newest), no immediate
-   * repeat. Weight decays geometrically from the newest, so a fresh upload is
-   * strongly favoured while older photos still surface occasionally.
+   * Recency-weighted random pick (pool sorted oldest→newest), no immediate repeat.
+   * Weight decays geometrically from the newest.
    */
   function pickNext(): Photo | null {
     if (pool.length === 0) return null;
@@ -65,7 +69,7 @@
     const n = candidates.length;
     let total = 0;
     const cum = candidates.map((_, i) => {
-      total += Math.pow(RECENCY_BIAS, n - 1 - i); // rank 0 = newest → weight 1
+      total += Math.pow(RECENCY_BIAS, n - 1 - i);
       return total;
     });
     const r = Math.random() * total;
@@ -73,28 +77,19 @@
     return candidates[idx === -1 ? n - 1 : idx];
   }
 
-  function show(p: Photo) {
+  const rand = (spread: number) => (Math.random() * 2 - 1) * spread;
+
+  function tossOn(p: Photo) {
     currentId = p.id;
-    currentName = p.name;
-    // load into the hidden layer, then flip for a clean crossfade
-    const img = new Image();
-    img.onload = () => {
-      if (showA) photoB = p;
-      else photoA = p;
-      showA = !showA;
-    };
-    img.onerror = () => scheduleNext();
-    img.src = p.url;
+    stack.push({ key: ++seq, photo: p, rot: rand(6.5), dx: rand(5), dy: rand(4) });
+    if (stack.length > STACK_CAP) stack.shift(); // FIFO: oldest slides off the back
   }
 
   function advance(forced?: Photo) {
     if (timer) clearTimeout(timer);
     const next = forced ?? pickNext();
-    if (next) show(next);
-    else {
-      currentId = null;
-      currentName = null;
-    }
+    if (next) tossOn(next);
+    else currentId = null;
     scheduleNext();
   }
 
@@ -104,13 +99,42 @@
     timer = setTimeout(() => advance(), delay);
   }
 
+  // A photo flies in from above, over-rotated, and settles onto the pile.
+  function toss(_node: Element, { rot, dx, dy }: Card) {
+    if (reduceMotion) return { duration: 260, css: (t: number) => `opacity:${t}` };
+    const kick = rot >= 0 ? 22 : -22;
+    return {
+      duration: 780,
+      easing: backOut,
+      css: (t: number) => {
+        const y = dy + (1 - t) * (-118 - dy); // -118vh → resting dy
+        const r = rot + (1 - t) * kick;
+        const s = 1 + (1 - t) * 0.14;
+        return `transform: translate(${dx}vw, ${y}vh) rotate(${r}deg) scale(${s}); opacity:${Math.min(1, t * 2)};`;
+      },
+    };
+  }
+
+  // The oldest photo drops away toward the back.
+  function drop(_node: Element, { rot, dx, dy }: Card) {
+    if (reduceMotion) return { duration: 200, css: (t: number) => `opacity:${t}` };
+    return {
+      duration: 620,
+      easing: cubicIn,
+      css: (t: number) => {
+        const u = 1 - t;
+        return `transform: translate(${dx}vw, ${dy + u * 16}vh) rotate(${rot + u * 9}deg) scale(${0.82 + t * 0.18}); opacity:${t};`;
+      },
+    };
+  }
+
   async function loadInitial() {
     try {
       const res = await fetch('/api/slideshow/photos');
       const data = (await res.json()) as { photos: Photo[] };
       for (const p of data.photos) addToPool(p);
     } catch {
-      /* retry happens via WS / next poll */
+      /* retry via WS / next poll */
     }
   }
 
@@ -140,21 +164,30 @@
     };
   });
 
-  const empty = $derived(pool.length === 0);
+  const empty = $derived(stack.length === 0);
 </script>
 
 <main>
-  <div class="layer" class:visible={showA} style:background-image={photoA ? `url(${photoA.url})` : 'none'}></div>
-  <div class="layer" class:visible={!showA} style:background-image={photoB ? `url(${photoB.url})` : 'none'}></div>
+  <div class="stage">
+    {#each stack as card, i (card.key)}
+      <figure
+        class="polaroid"
+        style:z-index={i}
+        style:--ar={card.photo.width && card.photo.height ? card.photo.width / card.photo.height : 0.8}
+        style:transform={`translate(${card.dx}vw, ${card.dy}vh) rotate(${card.rot}deg)`}
+        in:toss={card}
+        out:drop={card}
+      >
+        <img class="shot" src={card.photo.url} alt="" />
+        {#if card.photo.name}<figcaption>{card.photo.name}</figcaption>{/if}
+      </figure>
+    {/each}
+  </div>
 
   <div class="brand">
     <span class="brand-name">{projectName}</span>
     {#if projectMotto}<span class="brand-motto">{projectMotto}</span>{/if}
   </div>
-
-  {#if currentName && !empty}
-    <div class="credit">📷 {currentName}</div>
-  {/if}
 
   {#if empty}
     <div class="splash">
@@ -173,26 +206,96 @@
   :global(html, body) {
     margin: 0;
     height: 100%;
-    background: #000;
     overflow: hidden;
+  }
+  :global(#app) {
+    font-family: 'Bricolage Grotesque', system-ui, sans-serif;
   }
   main {
     position: fixed;
     inset: 0;
-    background: #000;
+    /* Garden-night surface: warm lamplight pooling in the middle, dark at the edges. */
+    background:
+      radial-gradient(120% 90% at 50% 38%, #26302a 0%, #141a15 46%, #0a0d0a 100%);
   }
-  .layer {
+
+  /* All polaroids share one centered grid cell and stack via z-index + their own
+     translate/rotate, so the pile sits centered without extra centering math. */
+  .stage {
     position: absolute;
     inset: 0;
-    background-size: contain;
-    background-position: center;
-    background-repeat: no-repeat;
-    opacity: 0;
-    transition: opacity 900ms ease-in-out;
+    display: grid;
+    place-items: center;
   }
-  .layer.visible {
-    opacity: 1;
+  .polaroid {
+    grid-area: 1 / 1;
+    margin: 0;
+    position: relative;
+    line-height: 0;
+    /* Tiny white edge only — the photo is the frame. Card hugs the image. */
+    padding: 0.7vmin;
+    background: #f7f3ea;
+    border-radius: 2px;
+    box-shadow:
+      0 2px 3px rgba(0, 0, 0, 0.4),
+      0 26px 60px rgba(0, 0, 0, 0.62);
+    will-change: transform;
   }
+  .shot {
+    display: block;
+    /* Largest size preserving the photo's real aspect within a near-fullscreen
+       box: wide photos take the width, tall photos take the height. Rotated
+       corners are meant to bleed off-screen. */
+    aspect-ratio: var(--ar, 0.8);
+    width: min(92vw, calc(88vh * var(--ar, 0.8)));
+    height: auto;
+    background-color: #ddd6c8;
+  }
+  figcaption {
+    position: absolute;
+    left: 0.7vmin;
+    right: 0.7vmin;
+    bottom: 0.7vmin;
+    padding: 1.6em 0.8em 0.5em;
+    font-family: 'Caveat', cursive;
+    font-weight: 600;
+    font-size: clamp(1.2rem, 3vmin, 2.4rem);
+    line-height: 1;
+    color: #fff;
+    text-align: left;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.85);
+    background: linear-gradient(to top, rgba(0, 0, 0, 0.5), rgba(0, 0, 0, 0));
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    pointer-events: none;
+  }
+
+  .brand {
+    position: absolute;
+    top: clamp(0.75rem, 2.5vh, 2rem);
+    left: clamp(0.9rem, 2.5vw, 2.5rem);
+    z-index: 50;
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+    pointer-events: none;
+  }
+  .brand-name {
+    font-weight: 800;
+    font-size: clamp(1.25rem, 3vw, 2.4rem);
+    letter-spacing: -0.02em;
+    color: #f3ede0;
+    text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6);
+  }
+  .brand-motto {
+    font-family: 'Caveat', cursive;
+    font-weight: 700;
+    font-size: clamp(1rem, 2vw, 1.7rem);
+    color: #ecb64f;
+    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.5);
+  }
+
   .splash {
     position: absolute;
     inset: 0;
@@ -200,83 +303,46 @@
     flex-direction: column;
     align-items: center;
     justify-content: center;
-    color: #fff;
-    font-family: system-ui, sans-serif;
-    gap: 0.5rem;
+    gap: 0.4rem;
+    color: #f3ede0;
   }
   .logo {
-    font-size: clamp(2rem, 8vw, 6rem);
     font-weight: 800;
+    font-size: clamp(2rem, 8vw, 6rem);
     letter-spacing: -0.03em;
-    background: linear-gradient(120deg, #ff9d6c, #bb4e75);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .splash p {
-    font-size: clamp(1rem, 2.5vw, 1.6rem);
-    opacity: 0.7;
+    color: #f3ede0;
   }
   .splash-motto {
-    font-size: clamp(1rem, 3vw, 2rem);
-    color: #e9dcd5;
-    opacity: 0.85;
-    margin-top: -0.25rem;
+    font-family: 'Caveat', cursive;
+    font-weight: 700;
+    font-size: clamp(1.3rem, 3.5vw, 2.4rem);
+    color: #ecb64f;
   }
-  .brand {
-    position: absolute;
-    top: clamp(0.75rem, 2.5vh, 2rem);
-    left: clamp(0.9rem, 2.5vw, 2.5rem);
-    z-index: 3;
-    display: flex;
-    align-items: baseline;
-    gap: 0.6rem;
-    text-shadow: 0 2px 14px rgba(0, 0, 0, 0.7);
-    pointer-events: none;
+  .splash p {
+    font-family: 'Caveat', cursive;
+    font-size: clamp(1.2rem, 3vw, 2rem);
+    color: #b9b3a5;
+    margin: 0.2rem 0 0;
   }
-  .brand-name {
-    font-size: clamp(1.3rem, 3.2vw, 2.6rem);
-    font-weight: 800;
-    letter-spacing: -0.03em;
-    background: linear-gradient(120deg, #ff9d6c, #bb4e75);
-    -webkit-background-clip: text;
-    background-clip: text;
-    color: transparent;
-  }
-  .brand-motto {
-    font-size: clamp(0.85rem, 1.6vw, 1.3rem);
-    font-weight: 500;
-    color: #f4efec;
-    opacity: 0.92;
-  }
-  .credit {
-    position: absolute;
-    bottom: clamp(0.9rem, 3vh, 2.5rem);
-    left: clamp(0.9rem, 2.5vw, 2.5rem);
-    z-index: 3;
-    font-size: clamp(1rem, 2vw, 1.7rem);
-    font-weight: 600;
-    color: #fff;
-    padding: 0.35em 0.8em;
-    background: rgba(0, 0, 0, 0.45);
-    border-radius: 999px;
-    backdrop-filter: blur(6px);
-    text-shadow: 0 1px 6px rgba(0, 0, 0, 0.6);
-    pointer-events: none;
-  }
+
   .offline {
     position: absolute;
     top: 1rem;
     right: 1rem;
+    z-index: 50;
     width: 0.7rem;
     height: 0.7rem;
     border-radius: 50%;
-    background: #e0245e;
-    box-shadow: 0 0 8px #e0245e;
+    background: #e0a24a;
+    box-shadow: 0 0 10px #e0a24a;
     animation: pulse 1.5s ease-in-out infinite;
   }
   @keyframes pulse {
-    0%, 100% { opacity: 0.3; }
+    0%, 100% { opacity: 0.25; }
     50% { opacity: 1; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .offline { animation: none; }
   }
 </style>
