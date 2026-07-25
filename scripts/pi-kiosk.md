@@ -21,25 +21,31 @@ sudo sed -i 's/$/ consoleblank=0/' /boot/firmware/cmdline.txt
 
 ## 2. Disable screensaver + DPMS power-off
 
-`scripts/kiosk.sh` already runs the right knobs at launch (`xset` on X11,
-`swayidle` kill on Wayland), so if you autostart via that script you can skip
-manual setup. To also cover the desktop's own screensaver:
+**Primary (session-agnostic, recommended):** the Pi-native toggle works on both
+X11 and Wayland and survives reboot:
 
-- **X11 session:** the `xset s off / s noblank / -dpms` in `kiosk.sh` is enough.
-  Confirm the session is X11: `echo $XDG_SESSION_TYPE` → `x11`.
-- **Wayland session (labwc, Pi OS default):** `xset` does nothing. Either switch
-  to X11 (`sudo raspi-config` → Advanced → Wayland → X11), **or** stop the idle
-  daemon: `systemctl --user mask swayidle` (name may vary by image).
+```bash
+sudo raspi-config nonint do_blanking 1   # 1 = DISABLE blanking (0 re-enables)
+```
 
-Switching to **X11 is the simplest reliable path** for a one-night kiosk.
+This is what's applied on the party Pi. The party Pi runs the **Wayland (labwc)**
+desktop (Pi OS Bookworm default), where `xset` does nothing — so `do_blanking`
+is the fix that actually takes effect there.
+
+`scripts/kiosk.sh` also runs `xset s off / s noblank / -dpms` at launch, but that
+only helps on an **X11** session (`echo $XDG_SESSION_TYPE` → `x11`); it's a no-op
+under Wayland. So don't rely on the script alone — set `do_blanking` above.
 
 ## 3. Autostart the slideshow on boot
 
 Enable desktop autologin (`sudo raspi-config` → System → Boot/Auto Login →
-Desktop Autologin), then add an autostart entry that runs `kiosk.sh`.
+Desktop Autologin; check with `sudo raspi-config nonint get_autologin` → `0`
+means on). The party Pi already has it on.
 
 Copy `scripts/kiosk.sh` onto the Pi (e.g. `~/photodrop-kiosk.sh`, `chmod +x`),
-then:
+then add an XDG autostart entry. On Pi OS Bookworm the labwc session runs
+`lxsession-xdg-autostart`, so `~/.config/autostart/*.desktop` is honoured (and
+`kiosk.sh` adds `--ozone-platform=wayland` itself when it sees `WAYLAND_DISPLAY`):
 
 ```bash
 mkdir -p ~/.config/autostart
@@ -53,6 +59,9 @@ EOF
 ```
 
 Adjust the path and the URL. Reboot to test.
+
+The mouse cursor auto-hides after 3 idle seconds — handled in the slideshow web
+app itself (Wayland-proof), so no `unclutter`/`xset` cursor tricks are needed.
 
 ## 4. Verify
 

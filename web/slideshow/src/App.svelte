@@ -164,6 +164,26 @@
     };
   });
 
+  // Kiosk display: hide the mouse cursor after a few idle seconds, reveal on
+  // move. Done in-app (not via unclutter/xset) so it works on the Pi's Wayland
+  // session regardless of compositor.
+  $effect(() => {
+    let idle: ReturnType<typeof setTimeout>;
+    const hide = () => (document.body.style.cursor = 'none');
+    const wake = () => {
+      document.body.style.cursor = '';
+      clearTimeout(idle);
+      idle = setTimeout(hide, 3000);
+    };
+    window.addEventListener('mousemove', wake, { passive: true });
+    idle = setTimeout(hide, 3000);
+    return () => {
+      window.removeEventListener('mousemove', wake);
+      clearTimeout(idle);
+      document.body.style.cursor = '';
+    };
+  });
+
   const empty = $derived(stack.length === 0);
 </script>
 

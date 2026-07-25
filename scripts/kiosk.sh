@@ -34,11 +34,17 @@ fi
 
 disable_blanking
 
+# On a Wayland session (Pi OS Bookworm labwc/wayfire) Chromium otherwise defaults
+# to the X11 ozone backend and dies with "Missing X server or $DISPLAY". Force the
+# Wayland backend when we're in a Wayland session.
+platform=()
+[ -n "${WAYLAND_DISPLAY:-}" ] && platform=(--ozone-platform=wayland)
+
 for browser in chromium chromium-browser google-chrome google-chrome-stable; do
   if command -v "$browser" >/dev/null 2>&1; then
     exec "$browser" --kiosk "$URL" --noerrdialogs --disable-infobars \
       --autoplay-policy=no-user-gesture-required \
-      --disable-features=Translate --incognito
+      --disable-features=Translate --incognito "${platform[@]}"
   fi
 done
 
