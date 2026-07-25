@@ -116,7 +116,7 @@
   <span class="logo">photodrop</span>
   {#if mode === 'gallery'}
     <label class="add">
-      <input type="file" accept="image/*" multiple hidden onchange={onPick} disabled={uploading} />
+      <input type="file" accept="image/*" multiple class="vh" onchange={onPick} disabled={uploading} />
       {uploading ? '…' : '+ Foto'}
     </label>
   {/if}
@@ -139,7 +139,7 @@
     <p class="muted">Lade Fotos hoch – sie erscheinen auf der Leinwand und in der Galerie.</p>
     <input class="name-input" type="text" bind:value={name} maxlength="60" placeholder="Dein Name (optional)" />
     <label class="btn big">
-      <input type="file" accept="image/*" multiple hidden onchange={onPick} disabled={uploading} />
+      <input type="file" accept="image/*" multiple class="vh" onchange={onPick} disabled={uploading} />
       {uploading ? 'Lädt hoch…' : 'Fotos auswählen'}
     </label>
   </div>
@@ -218,8 +218,23 @@
     font-weight: 600;
     color: #fff;
     background: linear-gradient(120deg, #ff9d6c, #bb4e75);
+    position: relative;
   }
   .btn.big { padding: 0.9rem 1.6rem; font-size: 1.1rem; display: inline-block; }
+  /* Visually hide the file input but keep it rendered: a display:none/hidden
+     file input won't open the picker on several Android browsers, even via a
+     wrapping label. This keeps it in the layout so the label activates it. */
+  .vh {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+    border: 0;
+  }
   .tabs {
     display: flex;
     gap: 0.5rem;
