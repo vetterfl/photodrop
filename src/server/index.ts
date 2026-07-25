@@ -12,6 +12,7 @@ import { seedSettings } from './settings.js';
 import { registerWebIngest } from './ingest/web.js';
 import { registerSlideshow } from './routes/slideshow.js';
 import { registerGallery } from './routes/gallery.js';
+import { registerPoster } from './routes/poster.js';
 import { adminPlugin } from './routes/admin.js';
 import { createSignalIngest } from './ingest/signal.js';
 
@@ -52,6 +53,7 @@ app.get('/health', async () => ({ ok: true }));
 await registerWebIngest(app);
 await registerSlideshow(app);
 await registerGallery(app);
+await registerPoster(app);
 
 /** Serve a built Vite SPA (web/<name>/dist) under /<mountPrefix>/. */
 async function mountSpa(name: string, mountPrefix: string): Promise<void> {
