@@ -16,3 +16,4 @@ web/*/node_modules/
 # host-specific deployment (kralle) — not committed
 compose.kralle.yaml
 scripts/deploy-kralle.sh
+scripts/deploy-debian.sh
