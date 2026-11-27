@@ -100,6 +100,32 @@
     }
   }
 
+  // Pick up other guests' new photos without a manual reload. Skipped while a
+  // photo is open (so it can't vanish from under the viewer) or uploading, and
+  // while the tab is hidden; returning to the tab refreshes right away.
+  const REFRESH_MS = 30_000;
+
+  async function refresh() {
+    if (mode !== 'gallery' || lightbox || uploading || document.hidden) return;
+    try {
+      await load();
+    } catch {
+      /* offline for a moment: next tick retries */
+    }
+  }
+
+  $effect(() => {
+    const timer = setInterval(refresh, REFRESH_MS);
+    const onVisible = () => {
+      if (!document.hidden) refresh();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  });
+
   // --- lightbox ---
 
   const lbIndex = $derived(lightbox ? shown.findIndex((p) => p.id === lightbox!.id) : -1);
