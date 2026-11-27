@@ -1,7 +1,8 @@
-import { config } from './config.js';
 import { countRecentPhotos } from './repo.js';
+import { getLimitSettings } from './settings.js';
 
-/** True when the guest has hit the per-hour upload cap. */
+/** True when the guest has hit the per-hour upload cap (admin setting; 0 = off). */
 export function isRateLimited(guestToken: string): boolean {
-  return countRecentPhotos(guestToken) >= config.rateLimitPerHour;
+  const { rateLimitPerHour } = getLimitSettings();
+  return rateLimitPerHour > 0 && countRecentPhotos(guestToken) >= rateLimitPerHour;
 }

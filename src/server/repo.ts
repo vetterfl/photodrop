@@ -284,11 +284,14 @@ export interface GuestStatRow {
   created_at: string;
   link_sent_at: string | null;
   photo_count: number;
+  /** Uploads in the trailing hour, counted like the rate limit (incl. self-deleted). */
+  last_hour: number;
 }
 
 const guestsWithCountsStmt = db.prepare(
   `SELECT g.token, g.display_name, g.source, g.created_at, g.link_sent_at,
-          COALESCE(SUM(CASE WHEN p.status != 'deleted' THEN 1 ELSE 0 END), 0) AS photo_count
+          COALESCE(SUM(CASE WHEN p.status != 'deleted' THEN 1 ELSE 0 END), 0) AS photo_count,
+          COALESCE(SUM(CASE WHEN p.created_at >= datetime('now', '-1 hour') THEN 1 ELSE 0 END), 0) AS last_hour
    FROM guests g
    LEFT JOIN photos p ON p.guest_token = g.token
    GROUP BY g.token

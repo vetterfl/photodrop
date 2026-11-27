@@ -23,6 +23,7 @@ import {
 import {
   THEME_DEFAULTS,
   getAdminSettings,
+  getLimitSettings,
   getPublicSettings,
   getTheme,
   resetSettings,
@@ -71,11 +72,13 @@ export async function adminPlugin(app: FastifyInstance, opts: AdminOpts): Promis
   app.get('/api/admin/stats', async () => getStats());
 
   app.get('/api/admin/guests', async () => ({
+    rateLimitPerHour: getLimitSettings().rateLimitPerHour,
     guests: getGuestsWithCounts().map((g) => ({
       token: g.token,
       name: g.display_name,
       source: g.source,
       photoCount: g.photo_count,
+      lastHour: g.last_hour,
       linkSent: g.link_sent_at != null,
       createdAt: g.created_at,
     })),

@@ -21,6 +21,7 @@
     name: string | null;
     source: 'signal' | 'web';
     photoCount: number;
+    lastHour: number;
     linkSent: boolean;
     createdAt: string;
   };
@@ -34,6 +35,7 @@
     allowAnonymous: boolean;
     slideshowReportThreshold: number;
     galleryReportThreshold: number;
+    rateLimitPerHour: number;
   };
 
   type ThemeColors = Record<string, string>;
@@ -70,6 +72,7 @@
   let tab = $state<Tab>('queue');
   let items = $state<Item[]>([]);
   let guests = $state<Guest[]>([]);
+  let rateLimit = $state(0);
   let stats = $state<Stats | null>(null);
   let settings = $state<Settings | null>(null);
   let savedFlash = $state(false);
@@ -107,7 +110,9 @@
   }
 
   async function loadGuests() {
-    guests = (await (await fetch('/api/admin/guests')).json()).guests;
+    const data = await (await fetch('/api/admin/guests')).json();
+    guests = data.guests;
+    rateLimit = data.rateLimitPerHour;
   }
 
   async function loadSettings() {
@@ -253,7 +258,7 @@
   {:else}
     <table class="guests">
       <thead>
-        <tr><th>Name</th><th>Quelle</th><th>Fotos</th><th title="Link verschickt (Signal-Bot oder Admin)">Link</th><th>Registriert</th><th></th></tr>
+        <tr><th>Name</th><th>Quelle</th><th>Fotos</th><th title="Uploads in der letzten Stunde (zählt wie das Rate-Limit)">Fotos/h</th><th title="Link verschickt (Signal-Bot oder Admin)">Link</th><th>Registriert</th><th></th></tr>
       </thead>
       <tbody>
         {#each guests as g (g.token)}
@@ -261,6 +266,10 @@
             <td>{g.name ?? '—'}</td>
             <td><span class="src src-{g.source}">{g.source}</span></td>
             <td>{g.photoCount}</td>
+            <td class="rate">
+              {g.lastHour}{rateLimit > 0 ? ` / ${rateLimit}` : ''}
+              {#if rateLimit > 0 && g.lastHour >= rateLimit}<span class="limited">Limit</span>{/if}
+            </td>
             <td>{g.linkSent ? '✓' : '—'}</td>
             <td class="muted small">{new Date(g.createdAt + 'Z').toLocaleString('de-DE')}</td>
             <td class="actions">
@@ -354,6 +363,11 @@
         </label>
       </div>
       <p class="muted small hint">Ab so vielen Meldungen verschwindet ein Foto. Galerie-Schwelle wird automatisch ≥ Slideshow-Schwelle gesetzt.</p>
+      <label>
+        Rate-Limit (Fotos pro Gast und Stunde)
+        <input type="number" min="0" max="10000" bind:value={settings.rateLimitPerHour} />
+      </label>
+      <p class="muted small hint">0 = kein Limit. Gilt für Signal und Web, über die letzten 60 Minuten. Selbst gelöschte Fotos zählen mit.</p>
       <label class="check">
         <input type="checkbox" bind:checked={settings.allowAnonymous} />
         Anonyme Web-Uploads erlauben
@@ -587,6 +601,16 @@
     border-bottom: 1px solid #251e1b;
   }
   .guests th { color: #978a83; font-weight: 600; font-size: 0.78rem; }
+  .rate { white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .limited {
+    margin-left: 0.4rem;
+    font-size: 0.7rem;
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: #3a1f1f;
+    color: #e09b8b;
+    text-transform: uppercase;
+  }
   .src { font-size: 0.7rem; padding: 1px 8px; border-radius: 999px; text-transform: uppercase; }
   .src-signal { background: #16314a; color: #8ec6e0; }
   .src-web { background: #2f2a16; color: #d9cf8b; }

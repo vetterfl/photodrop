@@ -76,7 +76,9 @@ Export (ZIP)**, then stop the server.
 - Photos only — **videos and GIFs are rejected**. Images are re-encoded; EXIF
   (GPS, camera) is stripped, but capture date/time is kept in the database.
 - Phone numbers are stored **hashed** (SHA-256 + salt), never in cleartext.
-- Per-guest rate limit (default 10/hour, `RATE_LIMIT_PER_HOUR`).
+- Per-guest rate limit (default 10/hour), set in **Admin → Einstellungen**;
+  `RATE_LIMIT_PER_HOUR` only seeds the initial value. The guest list shows
+  each guest's uploads in the last hour and flags who is at the limit.
 - Reporting (from the gallery): **1 report** hides a photo from the slideshow,
   **2 reports** hide it from the gallery and queue it for admin review.
 - **Admin → Design**: color pickers for slideshow/poster and gallery plus a

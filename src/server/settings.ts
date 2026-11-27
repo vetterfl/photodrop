@@ -1,3 +1,4 @@
+import { config } from './config.js';
 import { db } from './db.js';
 
 export interface PublicSettings {
@@ -21,7 +22,12 @@ export interface ModerationSettings {
   galleryReportThreshold: number;
 }
 
-export type AdminSettings = PublicSettings & ModerationSettings;
+export interface LimitSettings {
+  /** Max photos per guest in the trailing hour; 0 = unlimited. */
+  rateLimitPerHour: number;
+}
+
+export type AdminSettings = PublicSettings & ModerationSettings & LimitSettings;
 
 /** Defaults seeded on first boot; also the fallback if a row is missing. */
 const DEFAULTS: Record<string, string> = {
@@ -34,6 +40,8 @@ const DEFAULTS: Record<string, string> = {
   allow_anonymous: '1',
   slideshow_report_threshold: '1',
   gallery_report_threshold: '2',
+  // RATE_LIMIT_PER_HOUR from .env only seeds this; afterwards Admin → Einstellungen wins.
+  rate_limit_per_hour: String(config.rateLimitPerHour),
 };
 
 const getStmt = db.prepare('SELECT value FROM settings WHERE key = ?');
@@ -80,8 +88,12 @@ export function getModerationSettings(): ModerationSettings {
   return { slideshowReportThreshold: slide, galleryReportThreshold: Math.max(slide, gallery) };
 }
 
+export function getLimitSettings(): LimitSettings {
+  return { rateLimitPerHour: clampInt(Number(get('rate_limit_per_hour')), 0, 10000, 10) };
+}
+
 export function getAdminSettings(): AdminSettings {
-  return { ...getPublicSettings(), ...getModerationSettings() };
+  return { ...getPublicSettings(), ...getModerationSettings(), ...getLimitSettings() };
 }
 
 export interface SettingsPatch {
@@ -94,6 +106,7 @@ export interface SettingsPatch {
   allowAnonymous?: boolean;
   slideshowReportThreshold?: number;
   galleryReportThreshold?: number;
+  rateLimitPerHour?: number;
 }
 
 /** Apply an admin settings update with validation/clamping; returns the new state. */
@@ -122,6 +135,9 @@ export function updateSettings(patch: SettingsPatch): AdminSettings {
   }
   if (patch.slideshowReportThreshold !== undefined) {
     setStmt.run('slideshow_report_threshold', String(clampInt(patch.slideshowReportThreshold, 1, 1000, 1)));
+  }
+  if (patch.rateLimitPerHour !== undefined) {
+    setStmt.run('rate_limit_per_hour', String(clampInt(Number(patch.rateLimitPerHour), 0, 10000, 10)));
   }
   if (patch.galleryReportThreshold !== undefined) {
     setStmt.run('gallery_report_threshold', String(clampInt(patch.galleryReportThreshold, 1, 1000, 2)));
