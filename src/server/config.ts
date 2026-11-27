@@ -53,6 +53,10 @@ export const config = {
     'BOT_REPLY_TEMPLATE',
     'Hi! Your photo gallery: {link}',
   ),
+  botRateLimitTemplate: str(
+    'BOT_RATE_LIMIT_TEMPLATE',
+    'Du hast das Limit von {limit} Fotos pro Stunde erreicht, {count} Foto(s) wurden nicht übernommen. Versuch es in ca. {minutes} Min. nochmal. Deine Galerie: {link}',
+  ),
 } as const;
 
 export type Config = typeof config;

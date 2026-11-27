@@ -5,6 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { handleEnvelope, type SignalDeps, type SignalEnvelope } from '../src/server/ingest/signal.js';
 import { getGuestByPhoneHash } from '../src/server/repo.js';
 import { hashPhone } from '../src/server/db.js';
+import { getLimitSettings, updateSettings } from '../src/server/settings.js';
 
 const FIXTURES = fileURLToPath(new URL('./fixtures/', import.meta.url));
 const img = await readFile(`${FIXTURES}plain.png`);
@@ -80,4 +81,27 @@ test('gif attachment is rejected before ingest', async () => {
   await handleEnvelope(env({ sourceNumber: phone, dataMessage: { attachments: [{ id: 'g', contentType: 'image/gif' }] } }), deps);
   assert.equal(replies.length, 0);
   assert.equal(getGuestByPhoneHash(hashPhone(phone)), undefined, 'no guest created for a gif-only message');
+});
+
+test('over the rate limit: guest gets a notice (once per cooldown) instead of silence', async () => {
+  const phone = '+4915112340005';
+  const before = getLimitSettings().rateLimitPerHour;
+  updateSettings({ rateLimitPerHour: 2 });
+  try {
+    const three = { attachments: ['1', '2', '3'].map((id) => ({ id, contentType: 'image/png' })) };
+    let r = mkDeps();
+    await handleEnvelope(env({ sourceNumber: phone, dataMessage: three }), r.deps);
+    assert.equal(r.replies.length, 2, 'link + limit notice');
+    assert.match(r.replies[0]!.message, /\/g\//, 'first reply is the gallery link');
+    assert.match(r.replies[1]!.message, /Limit von 2 Fotos/, 'notice names the limit');
+    assert.match(r.replies[1]!.message, /1 Foto\(s\) wurden nicht/, 'notice counts the dropped photo');
+    assert.match(r.replies[1]!.message, /ca\. \d+ Min/, 'notice says when to retry');
+    assert.equal(r.replies[1]!.recipient, phone);
+
+    r = mkDeps();
+    await handleEnvelope(env({ sourceNumber: phone, dataMessage: { attachments: [{ id: '4', contentType: 'image/png' }] } }), r.deps);
+    assert.equal(r.replies.length, 0, 'no second notice within the cooldown');
+  } finally {
+    updateSettings({ rateLimitPerHour: before });
+  }
 });

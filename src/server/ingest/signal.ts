@@ -4,7 +4,8 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { config } from '../config.js';
-import { getOrCreateSignalGuest, markLinkSent } from '../repo.js';
+import { getOrCreateSignalGuest, markLinkSent, minutesUntilSlotFree } from '../repo.js';
+import { getLimitSettings } from '../settings.js';
 import { buildLink, ingestPhoto, type PhotoIngest } from './types.js';
 
 const signalDataDir =
@@ -30,6 +31,10 @@ export interface SignalDeps {
   reply: (recipient: string, message: string) => void;
 }
 
+/** Don't flood a guest who keeps sending over the limit: one notice per window. */
+const RATE_NOTICE_COOLDOWN_MS = 60_000;
+const rateNoticeAt = new Map<string, number>();
+
 /** Photos only — drop gifs and anything non-image (stickers/voice/video/docs). */
 function isAcceptableImage(att: SignalAttachment): boolean {
   const ct = att.contentType ?? '';
@@ -53,6 +58,7 @@ export async function handleEnvelope(env: SignalEnvelope, deps: SignalDeps): Pro
   const { guest, isNew } = getOrCreateSignalGuest(sender, env.sourceName);
 
   let anyAccepted = false;
+  let rateLimited = 0;
   for (const att of attachments) {
     let buffer: Buffer;
     try {
@@ -62,11 +68,26 @@ export async function handleEnvelope(env: SignalEnvelope, deps: SignalDeps): Pro
     }
     const outcome = await ingestPhoto(guest, buffer, att.filename ?? 'signal.jpg');
     if (outcome.accepted) anyAccepted = true;
+    else if (outcome.reason === 'rate_limit') rateLimited++;
   }
 
   if (anyAccepted && (isNew || !guest.link_sent_at)) {
     deps.reply(sender, config.botReplyTemplate.replace('{link}', buildLink(guest.token)));
     markLinkSent(guest.token);
+  }
+
+  // Over the limit: tell the guest instead of dropping silently (web shows a toast).
+  if (rateLimited > 0) {
+    const now = Date.now();
+    if (now - (rateNoticeAt.get(guest.token) ?? 0) >= RATE_NOTICE_COOLDOWN_MS) {
+      rateNoticeAt.set(guest.token, now);
+      const message = config.botRateLimitTemplate
+        .replaceAll('{limit}', String(getLimitSettings().rateLimitPerHour))
+        .replaceAll('{count}', String(rateLimited))
+        .replaceAll('{minutes}', String(minutesUntilSlotFree(guest.token)))
+        .replaceAll('{link}', buildLink(guest.token));
+      deps.reply(sender, message);
+    }
   }
 }
 

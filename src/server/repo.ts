@@ -119,6 +119,17 @@ export function countRecentPhotos(guestToken: string, window = '-1 hour'): numbe
   return row.c;
 }
 
+const oldestRecentPhotoStmt = db.prepare(
+  `SELECT (julianday(MIN(created_at)) + 1.0 / 24 - julianday('now')) * 1440 AS mins
+   FROM photos WHERE guest_token = ? AND created_at >= datetime('now', '-1 hour')`,
+);
+
+/** Minutes until the oldest photo in the guest's trailing hour drops out (≥ 1). */
+export function minutesUntilSlotFree(guestToken: string): number {
+  const row = oldestRecentPhotoStmt.get(guestToken) as { mins: number | null };
+  return Math.max(1, Math.ceil(row.mins ?? 1));
+}
+
 export interface SlideshowPhotoRow extends PhotoRow {
   display_name: string | null;
 }
