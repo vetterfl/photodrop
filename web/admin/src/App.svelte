@@ -28,6 +28,7 @@
     projectMotto: string;
     slideshowMinMs: number;
     slideshowMaxMs: number;
+    allowAnonymous: boolean;
     slideshowReportThreshold: number;
     galleryReportThreshold: number;
   };
@@ -288,6 +289,11 @@
         </label>
       </div>
       <p class="muted small hint">Ab so vielen Meldungen verschwindet ein Foto. Galerie-Schwelle wird automatisch ≥ Slideshow-Schwelle gesetzt.</p>
+      <label class="check">
+        <input type="checkbox" bind:checked={settings.allowAnonymous} />
+        Anonyme Web-Uploads erlauben
+      </label>
+      <p class="muted small hint">Aus: Gäste müssen beim ersten Web-Upload ihren Namen angeben (keine „Anonym“-Option).</p>
       <button class="btn ok" type="submit">Speichern</button>
       {#if savedFlash}<span class="saved">✓ gespeichert (Slideshow aktualisiert sich live)</span>{/if}
     </form>
@@ -535,6 +541,7 @@
     color: #efe9e5;
     font-size: 1rem;
   }
+  .settings label.check { flex-direction: row; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
   .dur { display: flex; gap: 1rem; }
   .dur label { flex: 1; }
   .saved { color: #8be0a0; font-size: 0.85rem; align-self: center; }

@@ -13,6 +13,11 @@
   let uploading = $state(false);
   let uploadMsg = $state<string | null>(null);
   let lightbox = $state<Item | null>(null);
+  let allowAnonymous = $state(false);
+  let anonymous = $state(false);
+
+  // First upload needs a name, unless the admin allows the "Anonym" option.
+  const canUpload = $derived((allowAnonymous && anonymous) || name.trim().length > 0);
 
   const mineCount = $derived(photos.filter((p) => p.mine).length);
   const shown = $derived(tab === 'mine' ? photos.filter((p) => p.mine) : photos);
@@ -36,7 +41,7 @@
     if (!files || files.length === 0) return;
     uploading = true;
     uploadMsg = null;
-    const trimmedName = name.trim();
+    const trimmedName = allowAnonymous && anonymous ? '' : name.trim();
     if (trimmedName) localStorage.setItem(NAME_KEY, trimmedName);
     let lastToken = token;
     let okCount = 0;
@@ -53,6 +58,9 @@
         okCount++;
       } else if (res.status === 415) {
         rejected++;
+      } else if (res.status === 400 && (await res.json().catch(() => ({}))).error === 'name_required') {
+        uploadMsg = 'Bitte gib deinen Namen ein.';
+        break;
       } else if (res.status === 429) {
         uploadMsg = 'Limit erreicht – bitte später nochmal.';
         break;
@@ -98,6 +106,14 @@
     input.value = '';
   }
 
+  async function loadSettings() {
+    try {
+      allowAnonymous = (await (await fetch('/api/settings')).json()).allowAnonymous === true;
+    } catch {
+      /* keep name required */
+    }
+  }
+
   $effect(() => {
     name = localStorage.getItem(NAME_KEY) ?? '';
     const m = location.pathname.match(/^\/g\/([^/?#]+)/);
@@ -109,6 +125,7 @@
       if (stored) {
         location.replace(`/g/${stored}`);
       } else {
+        loadSettings();
         mode = 'upload';
       }
     }
@@ -140,11 +157,21 @@
   <div class="center upload-hero">
     <h1>Teile deine Party-Fotos 🎉</h1>
     <p class="muted">Lade Fotos hoch – sie erscheinen auf der Leinwand und in der Galerie.</p>
-    <input class="name-input" type="text" bind:value={name} maxlength="60" placeholder="Dein Name (optional)" />
-    <label class="btn big">
-      <input type="file" accept="image/*" multiple class="vh" onchange={onPick} disabled={uploading} />
+    <input class="name-input" type="text" bind:value={name} maxlength="60" placeholder="Dein Name"
+      required disabled={allowAnonymous && anonymous} />
+    {#if allowAnonymous}
+      <label class="anon">
+        <input type="checkbox" bind:checked={anonymous} />
+        Anonym hochladen
+      </label>
+    {/if}
+    <label class="btn big" class:disabled={!canUpload}>
+      <input type="file" accept="image/*" multiple class="vh" onchange={onPick} disabled={uploading || !canUpload} />
       {uploading ? 'Lädt hoch…' : 'Fotos auswählen'}
     </label>
+    {#if !canUpload}
+      <p class="muted small">Bitte gib zuerst deinen Namen ein{allowAnonymous ? ' oder wähle „Anonym“' : ''}.</p>
+    {/if}
   </div>
 {:else}
   <div class="tabs">
@@ -343,6 +370,17 @@
     text-align: center;
   }
   .name-input::placeholder { color: var(--muted); }
+  .name-input:disabled { opacity: 0.4; }
+  .anon {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    color: var(--muted);
+    cursor: pointer;
+  }
+  .anon input { width: 1.1rem; height: 1.1rem; accent-color: var(--accent2); }
+  .btn.disabled { opacity: 0.4; cursor: not-allowed; }
+  .small { font-size: 0.85rem; margin: 0; }
   .muted { color: var(--muted); }
   .toast {
     margin: 0.5rem 1rem;

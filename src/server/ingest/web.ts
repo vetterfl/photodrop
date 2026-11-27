@@ -1,5 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { createGuest, getGuestByToken, refreshDisplayName, type GuestRow } from '../repo.js';
+import { getPublicSettings } from '../settings.js';
 import { buildLink, ingestPhoto } from './types.js';
 
 /** Registers the web-upload (QR fallback) ingest route. */
@@ -31,7 +32,14 @@ export async function registerWebIngest(app: FastifyInstance): Promise<void> {
 
     if (!buffer) return reply.code(400).send({ error: 'no_file' });
 
-    const guest = resolveWebGuest(queryToken ?? tokenField, uploadName);
+    const token = queryToken ?? tokenField;
+    const existing = token ? getGuestByToken(token) : undefined;
+    // First upload mints the guest: a name is required unless anonymous is allowed.
+    if (!existing && !uploadName?.trim() && !getPublicSettings().allowAnonymous) {
+      return reply.code(400).send({ error: 'name_required' });
+    }
+
+    const guest = resolveWebGuest(existing, uploadName);
     const outcome = await ingestPhoto(guest, buffer, 'upload.jpg');
 
     if (!outcome.accepted) {
@@ -47,14 +55,11 @@ export async function registerWebIngest(app: FastifyInstance): Promise<void> {
   });
 }
 
-/** Use the supplied token's guest if it exists, otherwise mint a new web guest. */
-function resolveWebGuest(token: string | undefined, name: string | undefined): GuestRow {
-  if (token) {
-    const existing = getGuestByToken(token);
-    if (existing) {
-      refreshDisplayName(existing, name);
-      return existing;
-    }
+/** Use the token's existing guest if there is one, otherwise mint a new web guest. */
+function resolveWebGuest(existing: GuestRow | undefined, name: string | undefined): GuestRow {
+  if (existing) {
+    refreshDisplayName(existing, name);
+    return existing;
   }
   return createGuest('web', null, name?.trim() || null);
 }

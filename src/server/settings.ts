@@ -4,6 +4,8 @@ export interface PublicSettings {
   projectMotto: string;
   slideshowMinMs: number;
   slideshowMaxMs: number;
+  /** Web uploads may skip the name ("Anonym" checkbox on the first visit). */
+  allowAnonymous: boolean;
 }
 
 export interface ModerationSettings {
@@ -20,6 +22,7 @@ const DEFAULTS: Record<string, string> = {
   project_motto: '',
   slideshow_min_ms: '5000',
   slideshow_max_ms: '8000',
+  allow_anonymous: '1',
   slideshow_report_threshold: '1',
   gallery_report_threshold: '2',
 };
@@ -51,6 +54,7 @@ export function getPublicSettings(): PublicSettings {
     projectMotto: get('project_motto'),
     slideshowMinMs: min,
     slideshowMaxMs: Math.max(min, maxRaw),
+    allowAnonymous: get('allow_anonymous') === '1',
   };
 }
 
@@ -69,6 +73,7 @@ export interface SettingsPatch {
   projectMotto?: string;
   slideshowMinMs?: number;
   slideshowMaxMs?: number;
+  allowAnonymous?: boolean;
   slideshowReportThreshold?: number;
   galleryReportThreshold?: number;
 }
@@ -83,6 +88,9 @@ export function updateSettings(patch: SettingsPatch): AdminSettings {
   }
   if (patch.slideshowMaxMs !== undefined) {
     setStmt.run('slideshow_max_ms', String(clampInt(patch.slideshowMaxMs, 1000, 120000, 8000)));
+  }
+  if (patch.allowAnonymous !== undefined) {
+    setStmt.run('allow_anonymous', patch.allowAnonymous ? '1' : '0');
   }
   if (patch.slideshowReportThreshold !== undefined) {
     setStmt.run('slideshow_report_threshold', String(clampInt(patch.slideshowReportThreshold, 1, 1000, 1)));
