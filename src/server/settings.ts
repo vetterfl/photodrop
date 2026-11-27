@@ -1,7 +1,6 @@
 import { db } from './db.js';
 
 export interface PublicSettings {
-  projectName: string;
   projectMotto: string;
   slideshowMinMs: number;
   slideshowMaxMs: number;
@@ -18,7 +17,6 @@ export type AdminSettings = PublicSettings & ModerationSettings;
 
 /** Defaults seeded on first boot; also the fallback if a row is missing. */
 const DEFAULTS: Record<string, string> = {
-  project_name: 'photodrop',
   project_motto: '',
   slideshow_min_ms: '5000',
   slideshow_max_ms: '8000',
@@ -50,7 +48,6 @@ export function getPublicSettings(): PublicSettings {
   const min = clampInt(Number(get('slideshow_min_ms')), 1000, 120000, 5000);
   const maxRaw = clampInt(Number(get('slideshow_max_ms')), 1000, 120000, 8000);
   return {
-    projectName: get('project_name'),
     projectMotto: get('project_motto'),
     slideshowMinMs: min,
     slideshowMaxMs: Math.max(min, maxRaw),
@@ -69,7 +66,6 @@ export function getAdminSettings(): AdminSettings {
 }
 
 export interface SettingsPatch {
-  projectName?: string;
   projectMotto?: string;
   slideshowMinMs?: number;
   slideshowMaxMs?: number;
@@ -79,9 +75,6 @@ export interface SettingsPatch {
 
 /** Apply an admin settings update with validation/clamping; returns the new state. */
 export function updateSettings(patch: SettingsPatch): AdminSettings {
-  if (patch.projectName !== undefined) {
-    setStmt.run('project_name', String(patch.projectName).slice(0, 60).trim() || 'photodrop');
-  }
   if (patch.projectMotto !== undefined) {
     setStmt.run('project_motto', String(patch.projectMotto).slice(0, 120));
   }

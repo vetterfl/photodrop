@@ -14,7 +14,7 @@ const esc = (s: string) =>
 export async function registerPoster(app: FastifyInstance): Promise<void> {
   app.get('/poster', async (_req, reply) => {
     const url = config.publicBaseUrl;
-    const { projectName, projectMotto } = getPublicSettings();
+    const { projectMotto } = getPublicSettings();
     const signal = config.signalNumber.trim();
 
     // High EC so it still scans if the print smudges; no quiet-zone margin (the
@@ -25,12 +25,11 @@ export async function registerPoster(app: FastifyInstance): Promise<void> {
       margin: 0,
     });
 
-    reply.type('text/html').send(page({ projectName, projectMotto, signal, url, qrSvg }));
+    reply.type('text/html').send(page({ projectMotto, signal, url, qrSvg }));
   });
 }
 
 function page(o: {
-  projectName: string;
   projectMotto: string;
   signal: string;
   url: string;
@@ -54,7 +53,7 @@ function page(o: {
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${esc(o.projectName)} – Fotos teilen</title>
+<title>photodrop – Fotos teilen</title>
 <style>
   :root {
     color-scheme: light;
@@ -123,7 +122,7 @@ function page(o: {
 </head>
 <body>
   <div class="sheet">
-    <h1 class="brand">${esc(o.projectName)}</h1>
+    <h1 class="brand">photodrop</h1>
     ${o.projectMotto ? `<p class="motto">${esc(o.projectMotto)}</p>` : ''}
     <p class="lead">Teile deine Fotos vom Abend – sie erscheinen auf der Leinwand und in deiner eigenen Galerie.</p>
 

@@ -25,7 +25,6 @@
     createdAt: string;
   };
   type Settings = {
-    projectName: string;
     projectMotto: string;
     slideshowMinMs: number;
     slideshowMaxMs: number;
@@ -73,6 +72,8 @@
   let loading = $state(false);
   let lightbox = $state<Item | null>(null);
   let theme = $state<Theme | null>(null);
+  let guestLink = $state<{ name: string | null; link: string; qrSvg: string } | null>(null);
+  let copied = $state(false);
 
   // "Neue Party" dialog: the admin must type a random code to enable the button.
   let resetOpen = $state(false);
@@ -182,8 +183,15 @@
   async function resend(token: string, name: string | null) {
     const res = await fetch(`/api/admin/guests/${token}/resend`, { method: 'POST' });
     const data = await res.json();
-    await navigator.clipboard?.writeText(data.link).catch(() => {});
-    alert(`Link für ${name ?? 'Gast'} (kopiert):\n\n${data.link}`);
+    guestLink = { name, link: data.link, qrSvg: data.qrSvg };
+    copied = false;
+    if (tab === 'guests') await loadGuests(); // refresh the ✓ in the Link column
+  }
+
+  async function copyLink() {
+    if (!guestLink) return;
+    await navigator.clipboard?.writeText(guestLink.link).catch(() => {});
+    copied = true;
   }
 
   async function deleteGuest(g: Guest) {
@@ -231,7 +239,7 @@
   {:else}
     <table class="guests">
       <thead>
-        <tr><th>Name</th><th>Quelle</th><th>Fotos</th><th>Link</th><th>Registriert</th><th></th></tr>
+        <tr><th>Name</th><th>Quelle</th><th>Fotos</th><th title="Link verschickt (Signal-Bot oder Admin)">Link</th><th>Registriert</th><th></th></tr>
       </thead>
       <tbody>
         {#each guests as g (g.token)}
@@ -242,7 +250,7 @@
             <td>{g.linkSent ? '✓' : '—'}</td>
             <td class="muted small">{new Date(g.createdAt + 'Z').toLocaleString('de-DE')}</td>
             <td class="actions">
-              <button class="btn ghost" onclick={() => resend(g.token, g.name)}>Link</button>
+              <button class="btn ghost" onclick={() => resend(g.token, g.name)}>Link / QR</button>
               <button class="btn danger" onclick={() => deleteGuest(g)}>Löschen</button>
             </td>
           </tr>
@@ -253,10 +261,6 @@
 {:else if tab === 'settings'}
   {#if settings}
     <form class="settings" onsubmit={(e) => { e.preventDefault(); saveSettings(); }}>
-      <label>
-        Projektname
-        <input type="text" bind:value={settings.projectName} maxlength="60" />
-      </label>
       <label>
         Motto / Slogan
         <input type="text" bind:value={settings.projectMotto} maxlength="120" placeholder="z. B. Bines Gartenparty 2026" />
@@ -360,6 +364,22 @@
         </div>
       </div>
     {/each}
+  </div>
+{/if}
+
+{#if guestLink}
+  <div class="modal-bg" role="presentation" onclick={() => (guestLink = null)}>
+    <div class="modal qr-modal" role="dialog" aria-modal="true" aria-labelledby="qr-title"
+      tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === 'Escape' && (guestLink = null)}>
+      <h3 id="qr-title">Galerie-Link für {guestLink.name ?? 'Gast'}</h3>
+      <p class="muted small">Gast scannt den Code mit der Handykamera und landet in seiner Galerie.</p>
+      <div class="qr">{@html guestLink.qrSvg}</div>
+      <code class="link">{guestLink.link}</code>
+      <div class="row-btns">
+        <button class="btn ghost" onclick={copyLink}>{copied ? '✓ Kopiert' : 'Link kopieren'}</button>
+        <button class="btn ok" onclick={() => (guestLink = null)}>Fertig</button>
+      </div>
+    </div>
   </div>
 {/if}
 
@@ -604,6 +624,16 @@
     user-select: none;
   }
   .modal .row-btns { justify-content: flex-end; }
+  .qr-modal { align-items: center; text-align: center; }
+  .qr-modal .row-btns { align-self: stretch; }
+  .qr {
+    width: min(300px, 70vw);
+    aspect-ratio: 1;
+    background: #fff;
+    border-radius: 8px;
+  }
+  .qr :global(svg) { display: block; width: 100%; height: 100%; }
+  .link { font-size: 0.78rem; word-break: break-all; color: #cbbfb9; }
   .lb {
     position: fixed;
     inset: 0;

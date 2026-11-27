@@ -1,6 +1,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import archiver from 'archiver';
+import QRCode from 'qrcode';
 import type { FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
 import { config } from '../config.js';
@@ -156,8 +157,11 @@ export async function adminPlugin(app: FastifyInstance, opts: AdminOpts): Promis
     if (!guest) return reply.code(404).send({ error: 'unknown_token' });
     markLinkSent(token);
     // Phones are stored hashed only, so the server can't re-send via Signal here.
-    // The admin shares this link manually (or the guest just re-sends a photo).
-    return { token, name: guest.display_name, link: buildLink(token) };
+    // The admin shares this link manually (or the guest scans the QR shown in
+    // the admin UI, or just re-sends a photo).
+    const link = buildLink(token);
+    const qrSvg = await QRCode.toString(link, { type: 'svg', errorCorrectionLevel: 'M', margin: 1 });
+    return { token, name: guest.display_name, link, qrSvg };
   });
 
   app.get('/api/admin/export', async (_req, reply) => {

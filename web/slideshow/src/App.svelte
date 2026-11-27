@@ -2,7 +2,7 @@
   import { backOut, cubicIn } from 'svelte/easing';
 
   type Photo = { id: string; url: string; width: number; height: number; createdAt: string; name: string | null };
-  type Settings = { projectName: string; projectMotto: string; slideshowMinMs: number; slideshowMaxMs: number };
+  type Settings = { projectMotto: string; slideshowMinMs: number; slideshowMaxMs: number };
   type Card = { key: number; photo: Photo; rot: number; dx: number; dy: number };
 
   // Each older photo (by recency rank) gets this fraction of the next-newer one's
@@ -17,7 +17,6 @@
 
   let minMs = $state(5000);
   let maxMs = $state(8000);
-  let projectName = $state('photodrop');
   let projectMotto = $state('');
 
   let pool = $state<Photo[]>([]);
@@ -26,7 +25,6 @@
 
   function applySettings(s: Partial<Settings> | null) {
     if (!s) return;
-    if (typeof s.projectName === 'string') projectName = s.projectName;
     if (typeof s.projectMotto === 'string') projectMotto = s.projectMotto;
     if (s.slideshowMinMs) minMs = s.slideshowMinMs;
     if (s.slideshowMaxMs) maxMs = Math.max(s.slideshowMinMs ?? minMs, s.slideshowMaxMs);
@@ -227,13 +225,13 @@
   </div>
 
   <div class="brand">
-    <span class="brand-name">{projectName}</span>
+    <span class="brand-name">photodrop</span>
     {#if projectMotto}<span class="brand-motto">{projectMotto}</span>{/if}
   </div>
 
   {#if empty}
     <div class="splash">
-      <div class="logo">{projectName}</div>
+      <div class="logo">photodrop</div>
       {#if projectMotto}<div class="splash-motto">{projectMotto}</div>{/if}
       <p>Warte auf Fotos…</p>
     </div>
