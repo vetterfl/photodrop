@@ -2,6 +2,7 @@
   "name": "photodrop",
   "version": "0.1.0",
   "private": true,
+  "license": "AGPL-3.0-or-later",
   "type": "module",
   "description": "Self-hosted garden-party photo system: Signal/web ingest, slideshow display, guest gallery, admin moderation.",
   "engines": {

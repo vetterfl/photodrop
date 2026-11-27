@@ -94,3 +94,16 @@ Export (ZIP)**, then stop the server.
 npm run typecheck
 npm test
 ```
+
+## License
+
+Copyright (C) 2026 vetterfl <florian@vetter.is>
+
+photodrop is free software: you can redistribute it and/or modify it under the
+terms of the **GNU Affero General Public License v3.0 or later** as published by
+the Free Software Foundation. It is distributed WITHOUT ANY WARRANTY; see
+[`LICENSE`](LICENSE) for the full text.
+
+In short: you may use, change and share it, including commercially, but if you
+run a modified version as a network service, you must offer its complete source
+code to the users of that service under the same license.
