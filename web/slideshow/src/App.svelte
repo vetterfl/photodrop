@@ -2,21 +2,33 @@
   import { backOut, cubicIn } from 'svelte/easing';
 
   type Photo = { id: string; url: string; width: number; height: number; createdAt: string; name: string | null };
-  type Settings = { projectMotto: string; slideshowMinMs: number; slideshowMaxMs: number };
+  type Settings = {
+    projectMotto: string;
+    slideshowMinMs: number;
+    slideshowMaxMs: number;
+    slideshowOrder: 'random' | 'newest';
+    slideshowRecencyBias: number;
+    slideshowNewFirst: boolean;
+  };
   type Card = { key: number; photo: Photo; rot: number; dx: number; dy: number };
 
-  // Each older photo (by recency rank) gets this fraction of the next-newer one's
-  // weight. 0.78 → newest ~22% per tick regardless of pool size, so fresh uploads
-  // surface fast; older photos still appear occasionally.
-  const RECENCY_BIAS = 0.78;
   // How many polaroids stay on the pile before the oldest slides off the back.
   const STACK_CAP = 6;
+  // Random mode skips the last few shown photos (only the last one if the pool is this small or smaller).
+  const NO_REPEAT = 3;
 
   const reduceMotion =
     typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   let minMs = $state(5000);
   let maxMs = $state(8000);
+  // 'random': recency-weighted draw. 'newest': newest→oldest in turn, then wrap.
+  let order: 'random' | 'newest' = 'random';
+  // Each older photo (by recency rank) gets this fraction of the next-newer one's
+  // weight; 1 = uniform. Admin-settable. See docs/slideshow-reihenfolge.md.
+  let recencyBias = 0.94;
+  // New arrivals are queued and shown at the next change, ahead of the draw.
+  let newFirst = true;
   let projectMotto = $state('');
 
   let pool = $state<Photo[]>([]);
@@ -28,6 +40,15 @@
     if (typeof s.projectMotto === 'string') projectMotto = s.projectMotto;
     if (s.slideshowMinMs) minMs = s.slideshowMinMs;
     if (s.slideshowMaxMs) maxMs = Math.max(s.slideshowMinMs ?? minMs, s.slideshowMaxMs);
+    if ((s.slideshowOrder === 'random' || s.slideshowOrder === 'newest') && s.slideshowOrder !== order) {
+      order = s.slideshowOrder;
+      cursorId = null; // sorted run restarts at the newest
+    }
+    if (typeof s.slideshowRecencyBias === 'number') recencyBias = s.slideshowRecencyBias;
+    if (typeof s.slideshowNewFirst === 'boolean') {
+      newFirst = s.slideshowNewFirst;
+      if (!newFirst) fresh.length = 0;
+    }
   }
 
   async function loadSettings() {
@@ -42,32 +63,65 @@
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const byId = new Set<string>();
+  /** Live arrivals waiting to be shown next (FIFO), when newFirst is on. */
+  const fresh: Photo[] = [];
+  /** Ids of the most recently shown photos, newest last (random-mode repeat guard). */
+  const recent: string[] = [];
+  /** 'newest' mode: last photo of the sorted run; null = start again at the newest. */
+  let cursorId: string | null = null;
 
-  function addToPool(p: Photo) {
+  /** live = arrived over the WebSocket (vs. the initial load). */
+  function addToPool(p: Photo, live = false) {
     if (byId.has(p.id)) return;
     byId.add(p.id);
     pool.push(p);
-    if (!currentId) advance(p); // first photo ever → toss it on right away
+    if (!live) return;
+    if (!currentId) advance(p); // nothing on screen → toss it on right away
+    else if (newFirst) fresh.push(p);
   }
 
   function removeFromPool(id: string) {
     byId.delete(id);
+    if (cursorId === id) {
+      // Hand the cursor to the next-newer neighbour so the run continues below it.
+      const i = pool.findIndex((p) => p.id === id);
+      cursorId = pool[i + 1]?.id ?? null;
+    }
     pool = pool.filter((p) => p.id !== id);
     stack = stack.filter((c) => c.photo.id !== id); // if it's on the pile, take it off
+    const queued = fresh.findIndex((p) => p.id === id);
+    if (queued !== -1) fresh.splice(queued, 1);
     if (currentId === id) advance();
   }
 
-  /**
-   * Recency-weighted random pick (pool sorted oldest→newest), no immediate repeat.
-   * Weight decays geometrically from the newest.
-   */
+  /** Queued arrivals first, then the configured order. Pool is sorted oldest→newest. */
   function pickNext(): Photo | null {
+    if (fresh.length > 0) return fresh.shift()!;
     if (pool.length === 0) return null;
-    const candidates = pool.length > 1 ? pool.filter((p) => p.id !== currentId) : pool;
+    return order === 'newest' ? pickSorted() : pickRandom();
+  }
+
+  /** Next-older photo after the cursor; wraps to the newest after the oldest. */
+  function pickSorted(): Photo {
+    const i = cursorId ? pool.findIndex((p) => p.id === cursorId) : -1;
+    const next = i > 0 ? pool[i - 1] : pool[pool.length - 1];
+    cursorId = next.id;
+    return next;
+  }
+
+  /**
+   * Recency-weighted random pick, skipping the last NO_REPEAT shown photos (only
+   * the last one when the pool has NO_REPEAT or fewer). Weight decays
+   * geometrically from the newest.
+   */
+  function pickRandom(): Photo {
+    const skip = new Set(recent.slice(pool.length > NO_REPEAT ? -NO_REPEAT : -1));
+    const filtered = pool.filter((p) => !skip.has(p.id));
+    const candidates = filtered.length > 0 ? filtered : pool;
     const n = candidates.length;
     let total = 0;
     const cum = candidates.map((_, i) => {
-      total += Math.pow(RECENCY_BIAS, n - 1 - i);
+      total += Math.pow(recencyBias, n - 1 - i);
       return total;
     });
     const r = Math.random() * total;
@@ -79,6 +133,8 @@
 
   function tossOn(p: Photo) {
     currentId = p.id;
+    recent.push(p.id);
+    if (recent.length > NO_REPEAT) recent.shift();
     stack.push({ key: ++seq, photo: p, rot: rand(6.5), dx: rand(5), dy: rand(4) });
     if (stack.length > STACK_CAP) stack.shift(); // FIFO: oldest slides off the back
   }
@@ -132,6 +188,9 @@
     pool = [];
     stack = [];
     byId.clear();
+    fresh.length = 0;
+    recent.length = 0;
+    cursorId = null;
     currentId = null;
     scheduleNext();
   }
@@ -151,6 +210,7 @@
       const res = await fetch('/api/slideshow/photos');
       const data = (await res.json()) as { photos: Photo[] };
       for (const p of data.photos) addToPool(p);
+      if (!currentId && pool.length > 0) advance(); // first pick per the configured order, not simply the oldest
     } catch {
       /* retry via WS / next poll */
     }
@@ -166,7 +226,7 @@
     };
     ws.onmessage = (ev) => {
       const msg = JSON.parse(ev.data);
-      if (msg.type === 'new-photo') addToPool(msg.photo);
+      if (msg.type === 'new-photo') addToPool(msg.photo, true);
       else if (msg.type === 'removed-photo') removeFromPool(msg.id);
       else if (msg.type === 'settings') applySettings(msg.settings);
       else if (msg.type === 'theme') reloadTheme();

@@ -4,6 +4,12 @@ export interface PublicSettings {
   projectMotto: string;
   slideshowMinMs: number;
   slideshowMaxMs: number;
+  /** Weight ratio between a photo and the next-newer one (1 = uniform random). */
+  slideshowRecencyBias: number;
+  /** 'random' = recency-weighted draw, 'newest' = newest→oldest in sequence, then wrap. */
+  slideshowOrder: 'random' | 'newest';
+  /** New arrivals jump the queue and are shown at the next change. */
+  slideshowNewFirst: boolean;
   /** Web uploads may skip the name ("Anonym" checkbox on the first visit). */
   allowAnonymous: boolean;
 }
@@ -22,6 +28,9 @@ const DEFAULTS: Record<string, string> = {
   project_motto: '',
   slideshow_min_ms: '5000',
   slideshow_max_ms: '8000',
+  slideshow_order: 'random',
+  slideshow_recency_bias: '0.94',
+  slideshow_new_first: '1',
   allow_anonymous: '1',
   slideshow_report_threshold: '1',
   gallery_report_threshold: '2',
@@ -47,6 +56,9 @@ function get(key: string): string {
 const clampInt = (n: number, lo: number, hi: number, fallback: number): number =>
   Number.isFinite(n) ? Math.min(hi, Math.max(lo, Math.round(n))) : fallback;
 
+const clampFloat = (n: number, lo: number, hi: number, fallback: number): number =>
+  Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fallback;
+
 export function getPublicSettings(): PublicSettings {
   const min = clampInt(Number(get('slideshow_min_ms')), 1000, 120000, 5000);
   const maxRaw = clampInt(Number(get('slideshow_max_ms')), 1000, 120000, 8000);
@@ -54,6 +66,9 @@ export function getPublicSettings(): PublicSettings {
     projectMotto: get('project_motto'),
     slideshowMinMs: min,
     slideshowMaxMs: Math.max(min, maxRaw),
+    slideshowOrder: get('slideshow_order') === 'newest' ? 'newest' : 'random',
+    slideshowRecencyBias: clampFloat(Number(get('slideshow_recency_bias')), 0.5, 1, 0.94),
+    slideshowNewFirst: get('slideshow_new_first') === '1',
     allowAnonymous: get('allow_anonymous') === '1',
   };
 }
@@ -73,6 +88,9 @@ export interface SettingsPatch {
   projectMotto?: string;
   slideshowMinMs?: number;
   slideshowMaxMs?: number;
+  slideshowOrder?: 'random' | 'newest';
+  slideshowRecencyBias?: number;
+  slideshowNewFirst?: boolean;
   allowAnonymous?: boolean;
   slideshowReportThreshold?: number;
   galleryReportThreshold?: number;
@@ -88,6 +106,16 @@ export function updateSettings(patch: SettingsPatch): AdminSettings {
   }
   if (patch.slideshowMaxMs !== undefined) {
     setStmt.run('slideshow_max_ms', String(clampInt(patch.slideshowMaxMs, 1000, 120000, 8000)));
+  }
+  if (patch.slideshowOrder !== undefined) {
+    setStmt.run('slideshow_order', patch.slideshowOrder === 'newest' ? 'newest' : 'random');
+  }
+  if (patch.slideshowRecencyBias !== undefined) {
+    const bias = clampFloat(Number(patch.slideshowRecencyBias), 0.5, 1, 0.94);
+    setStmt.run('slideshow_recency_bias', String(Math.round(bias * 100) / 100));
+  }
+  if (patch.slideshowNewFirst !== undefined) {
+    setStmt.run('slideshow_new_first', patch.slideshowNewFirst ? '1' : '0');
   }
   if (patch.allowAnonymous !== undefined) {
     setStmt.run('allow_anonymous', patch.allowAnonymous ? '1' : '0');

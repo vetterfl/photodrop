@@ -28,6 +28,9 @@
     projectMotto: string;
     slideshowMinMs: number;
     slideshowMaxMs: number;
+    slideshowOrder: 'random' | 'newest';
+    slideshowRecencyBias: number;
+    slideshowNewFirst: boolean;
     allowAnonymous: boolean;
     slideshowReportThreshold: number;
     galleryReportThreshold: number;
@@ -83,6 +86,16 @@
   let resetSettingsToo = $state(false);
   let resetting = $state(false);
   const resetArmed = $derived(resetInput.trim().toUpperCase() === resetCode);
+
+  /** Share of changes for the newest photo / the 10 newest, in a pool of 100. */
+  function biasPreview(b: number) {
+    const pool = 100;
+    const total = b >= 1 ? pool : (1 - b ** pool) / (1 - b);
+    const top10 = b >= 1 ? 10 : (1 - b ** 10) / (1 - b);
+    const pct = (x: number) => `${Math.round((x / total) * 100)} %`;
+    return { newest: pct(1), top10: pct(top10) };
+  }
+  const preview = $derived(settings ? biasPreview(settings.slideshowRecencyBias) : null);
 
   async function loadStats() {
     stats = await (await fetch('/api/admin/stats')).json();
@@ -278,6 +291,58 @@
             oninput={(e) => settings && (settings.slideshowMaxMs = Number((e.target as HTMLInputElement).value) * 1000)} />
         </label>
       </div>
+      <fieldset class="order">
+        <legend>Slideshow-Reihenfolge</legend>
+        <label class="check">
+          <input type="radio" name="order" value="random" bind:group={settings.slideshowOrder} />
+          Zufall (neuere bevorzugt)
+        </label>
+        <label class="check">
+          <input type="radio" name="order" value="newest" bind:group={settings.slideshowOrder} />
+          Sortiert: neueste zuerst, dann der Reihe nach bis zum ältesten
+        </label>
+      </fieldset>
+      {#if settings.slideshowOrder === 'random'}
+        <div class="field">
+          <div class="label-row">
+            <span>Bevorzugung neuer Fotos</span>
+            <button type="button" class="info" popovertarget="bias-help" aria-label="Was macht dieser Wert?">?</button>
+          </div>
+          <div class="slider">
+            <input type="range" min="0.5" max="1" step="0.01" bind:value={settings.slideshowRecencyBias} />
+            <output>{settings.slideshowRecencyBias.toFixed(2)}</output>
+          </div>
+          {#if preview}
+            <p class="muted small hint">
+              Bei 100 Fotos: neuestes Foto {preview.newest} der Wechsel, die 10 neuesten zusammen {preview.top10}.
+              Die letzten 3 gezeigten Fotos werden nicht wiederholt.
+            </p>
+          {/if}
+        </div>
+      {/if}
+      <div id="bias-help" popover class="popover">
+        <h4>Bevorzugung neuer Fotos</h4>
+        <p>
+          Die Slideshow wählt das nächste Foto per gewichtetem Zufall. Jedes Foto bekommt
+          diesen Bruchteil des Gewichts des nächstneueren: Bei 0,94 hat das zweitneueste Foto
+          94 % der Chance des neuesten, das drittneueste 94 % davon usw.
+        </p>
+        <ul>
+          <li><b>kleiner (0,5–0,8):</b> fast nur die letzten Fotos, ältere verschwinden praktisch.</li>
+          <li><b>mittel (0,9–0,95):</b> neue klar bevorzugt, ältere kommen noch regelmäßig (je älter, desto seltener).</li>
+          <li><b>1,0:</b> reiner Zufall, alt und neu gleich oft.</li>
+        </ul>
+        <p>
+          Mit „Neue Fotos sofort zeigen“ erscheint jedes neue Foto ohnehin beim nächsten Wechsel,
+          deshalb darf der Wert eher hoch sein. Details: <code>docs/slideshow-reihenfolge.md</code>.
+        </p>
+        <button type="button" class="btn ghost" popovertarget="bias-help" popovertargetaction="hide">Schließen</button>
+      </div>
+      <label class="check">
+        <input type="checkbox" bind:checked={settings.slideshowNewFirst} />
+        Neue Fotos sofort zeigen
+      </label>
+      <p class="muted small hint">An: Jedes neu hochgeladene Foto kommt beim nächsten Wechsel dran (vor der Zufallsauswahl).</p>
       <div class="dur">
         <label>
           Meldungen → aus Slideshow
@@ -543,6 +608,47 @@
   }
   .settings label.check { flex-direction: row; align-items: center; gap: 0.5rem; font-size: 0.9rem; }
   .dur { display: flex; gap: 1rem; }
+  .order {
+    border: 1px solid #2a2220;
+    border-radius: 10px;
+    padding: 0.5rem 0.9rem 0.7rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.45rem;
+  }
+  .order legend { color: #978a83; font-size: 0.8rem; font-weight: 600; padding: 0 0.3rem; }
+  .field { display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; color: #cbbfb9; }
+  .label-row { display: flex; align-items: center; gap: 0.4rem; }
+  .info {
+    width: 1.3rem;
+    height: 1.3rem;
+    border-radius: 50%;
+    border: 1px solid #4a3a34;
+    background: #2c2421;
+    color: #e7ddd8;
+    font-weight: 700;
+    font-size: 0.75rem;
+    cursor: pointer;
+    padding: 0;
+  }
+  .slider { display: flex; align-items: center; gap: 0.7rem; }
+  .slider input { flex: 1; accent-color: #2e7d46; }
+  .slider output { font: 600 0.95rem ui-monospace, Menlo, monospace; color: #efe9e5; min-width: 2.6rem; }
+  .popover {
+    max-width: min(420px, calc(100vw - 2rem));
+    background: #1d1714;
+    color: #e7ddd8;
+    border: 1px solid #3a2e2a;
+    border-radius: 12px;
+    padding: 1rem 1.1rem;
+    font-size: 0.88rem;
+    line-height: 1.45;
+  }
+  .popover::backdrop { background: rgba(0, 0, 0, 0.5); }
+  .popover h4 { margin: 0 0 0.5rem; }
+  .popover p { margin: 0 0 0.6rem; }
+  .popover ul { margin: 0 0 0.6rem; padding-left: 1.1rem; }
+  .popover code { font-size: 0.8rem; }
   .dur label { flex: 1; }
   .saved { color: #8be0a0; font-size: 0.85rem; align-self: center; }
   .hint { margin: -0.4rem 0 0; line-height: 1.4; }
