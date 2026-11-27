@@ -52,9 +52,12 @@ Code: `src/server/ratelimit.ts` und `countRecentPhotos()` in `src/server/repo.ts
 ## Was der Gast merkt
 
 **Web-Upload:** Die Galerie lädt mehrere ausgewählte Fotos nacheinander hoch. Ab
-dem ersten abgelehnten Foto bricht sie ab und zeigt „Limit erreicht – bitte
-später nochmal.“ Die Fotos davor sind angenommen. Technisch antwortet der Server
-mit HTTP `429` und `{"error":"rate_limit"}`.
+dem ersten abgelehnten Foto bricht sie ab und zeigt denselben Wortlaut wie der
+Signal-Bot, nur ohne Link, zum Beispiel „Du hast das Limit von 10 Fotos pro
+Stunde erreicht, 3 Foto(s) wurden nicht übernommen. Versuch es in ca. 12 Min.
+nochmal.“ Die Fotos davor sind angenommen. Technisch antwortet der Server mit
+HTTP `429` und `{"error":"rate_limit","limit":10,"minutes":12}`. Der Text ist im
+Galerie-Code fest hinterlegt, `BOT_RATE_LIMIT_TEMPLATE` gilt nur für Signal.
 
 **Signal:** Fotos über dem Limit werden verworfen, und der Bot antwortet mit
 einer Nachricht, zum Beispiel:

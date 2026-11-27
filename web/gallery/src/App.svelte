@@ -46,7 +46,8 @@
     let lastToken = token;
     let okCount = 0;
     let rejected = 0;
-    for (const file of Array.from(files)) {
+    const list = Array.from(files);
+    for (const [i, file] of list.entries()) {
       const fd = new FormData();
       fd.append('file', file);
       if (trimmedName) fd.append('name', trimmedName);
@@ -62,7 +63,12 @@
         uploadMsg = 'Bitte gib deinen Namen ein.';
         break;
       } else if (res.status === 429) {
-        uploadMsg = 'Limit erreicht – bitte später nochmal.';
+        // Same wording as the Signal bot's limit notice (minus the link).
+        const j = await res.json().catch(() => ({}));
+        const skipped = list.length - i;
+        uploadMsg =
+          `Du hast das Limit von ${j.limit ?? '?'} Fotos pro Stunde erreicht, ${skipped} Foto(s) wurden nicht übernommen.` +
+          ` Versuch es in ca. ${j.minutes ?? '?'} Min. nochmal.`;
         break;
       }
     }

@@ -1,6 +1,12 @@
 import type { FastifyInstance } from 'fastify';
-import { createGuest, getGuestByToken, refreshDisplayName, type GuestRow } from '../repo.js';
-import { getPublicSettings } from '../settings.js';
+import {
+  createGuest,
+  getGuestByToken,
+  minutesUntilSlotFree,
+  refreshDisplayName,
+  type GuestRow,
+} from '../repo.js';
+import { getLimitSettings, getPublicSettings } from '../settings.js';
 import { buildLink, ingestPhoto } from './types.js';
 
 /** Registers the web-upload (QR fallback) ingest route. */
@@ -43,7 +49,14 @@ export async function registerWebIngest(app: FastifyInstance): Promise<void> {
     const outcome = await ingestPhoto(guest, buffer, 'upload.jpg');
 
     if (!outcome.accepted) {
-      if (outcome.reason === 'rate_limit') return reply.code(429).send({ error: 'rate_limit' });
+      if (outcome.reason === 'rate_limit') {
+        // Limit + retry time so the gallery can word it like the Signal bot does.
+        return reply.code(429).send({
+          error: 'rate_limit',
+          limit: getLimitSettings().rateLimitPerHour,
+          minutes: minutesUntilSlotFree(guest.token),
+        });
+      }
       return reply.code(415).send({ error: 'unsupported_media' });
     }
 
