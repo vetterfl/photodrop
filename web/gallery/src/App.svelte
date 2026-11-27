@@ -84,7 +84,7 @@
     const res = await fetch(`/api/g/${token}/photos/${item.id}`, { method: 'DELETE' });
     if (res.ok) {
       photos = photos.filter((p) => p.id !== item.id);
-      if (lightbox?.id === item.id) lightbox = null;
+      if (lightbox?.id === item.id) closeLightbox();
     }
   }
 
@@ -93,12 +93,74 @@
     const res = await fetch(`/api/g/${token}/photos/${item.id}/report`, { method: 'POST' });
     if (res.ok) {
       photos = photos.filter((p) => p.id !== item.id);
-      if (lightbox?.id === item.id) lightbox = null;
+      if (lightbox?.id === item.id) closeLightbox();
       uploadMsg = 'Foto gemeldet. Danke!';
     } else if (res.status === 400) {
       uploadMsg = 'Eigene Fotos kannst du nicht melden.';
     }
   }
+
+  // --- lightbox ---
+
+  const lbIndex = $derived(lightbox ? shown.findIndex((p) => p.id === lightbox!.id) : -1);
+
+  /** Opening pushes a history entry, so the phone's back button/gesture closes it. */
+  function openLightbox(p: Item) {
+    if (!lightbox) history.pushState({ lightbox: true }, '');
+    lightbox = p;
+  }
+
+  function closeLightbox() {
+    if (!lightbox) return;
+    if (history.state?.lightbox) history.back(); // popstate clears it
+    else lightbox = null;
+  }
+
+  function step(dir: 1 | -1) {
+    const next = shown[lbIndex + dir];
+    if (next) lightbox = next;
+  }
+
+  function downloadName(p: Item): string {
+    return `photodrop-${p.createdAt.replace(/\D/g, '').slice(0, 14)}-${p.id.slice(0, 6)}.jpg`;
+  }
+
+  // Swipe: left/right = next/previous, down = close.
+  let touchX = 0;
+  let touchY = 0;
+  function onTouchStart(e: TouchEvent) {
+    touchX = e.touches[0].clientX;
+    touchY = e.touches[0].clientY;
+  }
+  function onTouchEnd(e: TouchEvent) {
+    const dx = e.changedTouches[0].clientX - touchX;
+    const dy = e.changedTouches[0].clientY - touchY;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) step(dx < 0 ? 1 : -1);
+    else if (dy > 90 && dy > Math.abs(dx)) closeLightbox();
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (!lightbox) return;
+    if (e.key === 'Escape') closeLightbox();
+    else if (e.key === 'ArrowRight') step(1);
+    else if (e.key === 'ArrowLeft') step(-1);
+  }
+
+  $effect(() => {
+    const onPop = () => (lightbox = null);
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  });
+
+  // No background scrolling under the open photo.
+  $effect(() => {
+    document.body.style.overflow = lightbox ? 'hidden' : '';
+  });
+
+  // Preload the neighbours so swiping feels instant.
+  $effect(() => {
+    for (const n of [shown[lbIndex - 1], shown[lbIndex + 1]]) if (n) new Image().src = n.url;
+  });
 
   function onPick(e: Event) {
     const input = e.target as HTMLInputElement;
@@ -134,13 +196,16 @@
 
 <header>
   <span class="logo">photodrop</span>
-  {#if mode === 'gallery'}
-    <label class="add">
-      <input type="file" accept="image/*" multiple class="vh" onchange={onPick} disabled={uploading} />
-      {uploading ? '…' : '+ Foto'}
-    </label>
-  {/if}
 </header>
+
+{#if mode === 'gallery'}
+  <!-- Floating add button: bottom center, in thumb reach, always visible while scrolling. -->
+  <label class="fab" class:busy={uploading}>
+    <input type="file" accept="image/*" multiple class="vh" onchange={onPick} disabled={uploading} />
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
+    {uploading ? 'Lädt hoch…' : 'Foto hinzufügen'}
+  </label>
+{/if}
 
 {#if uploadMsg}
   <div class="toast">{uploadMsg}</div>
@@ -187,7 +252,7 @@
     <div class="grid">
       {#each shown as p (p.id)}
         <div class="cell">
-          <button class="thumb" onclick={() => (lightbox = p)} style:background-image={`url(${p.thumbUrl})`} aria-label="Foto ansehen"></button>
+          <button class="thumb" onclick={() => openLightbox(p)} style:background-image={`url(${p.thumbUrl})`} aria-label="Foto ansehen"></button>
           {#if p.mine}
             <span class="badge">du</span>
             <button class="del" onclick={() => del(p)} aria-label="Löschen">🗑</button>
@@ -200,9 +265,38 @@
   {/if}
 {/if}
 
+<svelte:window onkeydown={onKey} />
+
 {#if lightbox}
-  <div class="lb" onclick={() => (lightbox = null)} role="presentation">
-    <img src={lightbox.url} alt="Foto" />
+  <!-- Keyboard (Esc / arrows) is handled on svelte:window above. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events -->
+  <div class="lb" role="dialog" aria-modal="true" aria-label="Foto" tabindex="-1"
+    onclick={closeLightbox} ontouchstart={onTouchStart} ontouchend={onTouchEnd}>
+    <div class="lb-top">
+      <button class="lb-icon" onclick={(e) => { e.stopPropagation(); closeLightbox(); }} aria-label="Zurück zur Galerie">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+      </button>
+      <span class="lb-count">{lbIndex + 1} / {shown.length}</span>
+      <a class="lb-icon" href={lightbox.url} download={downloadName(lightbox)}
+        onclick={(e) => e.stopPropagation()} aria-label="Foto herunterladen" title="Herunterladen">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v11M7 10l5 5 5-5M5 20h14" /></svg>
+      </a>
+    </div>
+
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+    <img src={lightbox.url} alt="Foto" onclick={(e) => e.stopPropagation()} />
+
+    {#if lbIndex > 0}
+      <button class="lb-nav prev" onclick={(e) => { e.stopPropagation(); step(-1); }} aria-label="Vorheriges Foto">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7" /></svg>
+      </button>
+    {/if}
+    {#if lbIndex < shown.length - 1}
+      <button class="lb-nav next" onclick={(e) => { e.stopPropagation(); step(1); }} aria-label="Nächstes Foto">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7" /></svg>
+      </button>
+    {/if}
+
     {#if lightbox.mine}
       <button class="lb-del" onclick={(e) => { e.stopPropagation(); del(lightbox!); }}>Löschen</button>
     {:else}
@@ -251,7 +345,7 @@
     background-clip: text;
     color: transparent;
   }
-  .add, .btn {
+  .btn {
     cursor: pointer;
     border: none;
     border-radius: 999px;
@@ -260,6 +354,38 @@
     color: #fff;
     background: var(--gradient);
     position: relative;
+  }
+  .fab {
+    position: fixed;
+    left: 50%;
+    bottom: calc(1.1rem + env(safe-area-inset-bottom));
+    transform: translateX(-50%);
+    z-index: 10;
+    display: inline-flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.95rem 1.6rem 0.95rem 1.3rem;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 1.1rem;
+    white-space: nowrap;
+    color: #fff;
+    background: var(--gradient);
+    box-shadow:
+      0 6px 20px color-mix(in srgb, var(--accent2) 45%, transparent),
+      0 2px 6px rgba(0, 0, 0, 0.4);
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .fab:active { transform: translateX(-50%) scale(0.96); }
+  .fab.busy { opacity: 0.7; cursor: progress; }
+  .fab svg {
+    width: 1.4rem;
+    height: 1.4rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.6;
+    stroke-linecap: round;
   }
   .btn.big { padding: 0.9rem 1.6rem; font-size: 1.1rem; display: inline-block; }
   /* Visually hide the file input but keep it rendered: a display:none/hidden
@@ -299,7 +425,8 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
     gap: 4px;
-    padding: 0 4px 4px;
+    /* Room below the last row so the floating add button never covers a photo. */
+    padding: 0 4px calc(6rem + env(safe-area-inset-bottom));
   }
   .cell { position: relative; aspect-ratio: 1; }
   .thumb {
@@ -337,7 +464,7 @@
   .report { background: rgba(120, 80, 0, 0.7); }
   .lb-report {
     position: fixed;
-    bottom: 1.5rem;
+    bottom: calc(1.5rem + env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
     background: #b8860b;
@@ -399,10 +526,71 @@
     justify-content: center;
     z-index: 20;
   }
-  .lb img { max-width: 96vw; max-height: 90vh; object-fit: contain; }
+  .lb img {
+    max-width: 100vw;
+    max-height: calc(100dvh - 9rem);
+    object-fit: contain;
+    user-select: none;
+    -webkit-user-drag: none;
+  }
+  .lb-top {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: calc(0.6rem + env(safe-area-inset-top)) 0.75rem 1.5rem;
+    background: linear-gradient(to bottom, rgba(0, 0, 0, 0.6), transparent);
+  }
+  .lb-count { font-size: 0.9rem; color: rgba(255, 255, 255, 0.75); font-variant-numeric: tabular-nums; }
+  .lb-icon {
+    width: 2.75rem;
+    height: 2.75rem;
+    display: grid;
+    place-items: center;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.14);
+    color: #fff;
+    cursor: pointer;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .lb-icon:active { background: rgba(255, 255, 255, 0.28); }
+  .lb svg {
+    width: 1.5rem;
+    height: 1.5rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 2.4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+  /* Side arrows only where there's a mouse; phones swipe. */
+  .lb-nav {
+    display: none;
+    position: fixed;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 3rem;
+    height: 3rem;
+    place-items: center;
+    border: none;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, 0.12);
+    color: #fff;
+    cursor: pointer;
+  }
+  .lb-nav:hover { background: rgba(255, 255, 255, 0.25); }
+  .lb-nav.prev { left: 1rem; }
+  .lb-nav.next { right: 1rem; }
+  @media (hover: hover) and (pointer: fine) {
+    .lb-nav { display: grid; }
+  }
   .lb-del {
     position: fixed;
-    bottom: 1.5rem;
+    bottom: calc(1.5rem + env(safe-area-inset-bottom));
     left: 50%;
     transform: translateX(-50%);
     background: #c0392b;
