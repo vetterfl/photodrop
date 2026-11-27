@@ -1,6 +1,6 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import archiver from 'archiver';
+import { ZipArchive } from 'archiver';
 import QRCode from 'qrcode';
 import type { FastifyInstance } from 'fastify';
 import fastifyStatic from '@fastify/static';
@@ -168,7 +168,7 @@ export async function adminPlugin(app: FastifyInstance, opts: AdminOpts): Promis
   });
 
   app.get('/api/admin/export', async (_req, reply) => {
-    const archive = archiver('zip', { zlib: { level: 6 } });
+    const archive = new ZipArchive({ zlib: { level: 6 } });
     reply.header('Content-Type', 'application/zip');
     reply.header('Content-Disposition', 'attachment; filename="photodrop-export.zip"');
     archive.directory(config.photosDir, false);
