@@ -20,6 +20,9 @@
   async function load() {
     const res = await fetch(`/api/g/${token}/photos`);
     if (res.status === 404) {
+      // Stale token (e.g. after a party reset): forget it, or / would bounce
+      // straight back here.
+      localStorage.removeItem(TOKEN_KEY);
       mode = 'notfound';
       return;
     }
@@ -182,11 +185,22 @@
 {/if}
 
 <style>
-  :global(:root) { color-scheme: dark; }
+  /* Palette from the admin theme (/theme.css); everything else is derived. */
+  :global(:root) {
+    color-scheme: dark;
+    --bg: var(--pd-gallery-bg, #15110f);
+    --surface: var(--pd-gallery-surface, #221b19);
+    --text: var(--pd-gallery-text, #f4efec);
+    --accent: var(--pd-gallery-accent, #ff9d6c);
+    --accent2: var(--pd-gallery-accent2, #bb4e75);
+    --muted: color-mix(in srgb, var(--text) 55%, var(--bg));
+    --line: color-mix(in srgb, var(--text) 9%, var(--bg));
+    --gradient: linear-gradient(120deg, var(--accent), var(--accent2));
+  }
   :global(html, body) {
     margin: 0;
-    background: #15110f;
-    color: #f4efec;
+    background: var(--bg);
+    color: var(--text);
     font-family: system-ui, -apple-system, sans-serif;
   }
   header {
@@ -197,15 +211,15 @@
     align-items: center;
     justify-content: space-between;
     padding: 0.75rem 1rem;
-    background: rgba(21, 17, 15, 0.85);
+    background: color-mix(in srgb, var(--bg) 85%, transparent);
     backdrop-filter: blur(8px);
-    border-bottom: 1px solid #2a2220;
+    border-bottom: 1px solid var(--line);
   }
   .logo {
     font-weight: 800;
     font-size: 1.25rem;
     letter-spacing: -0.03em;
-    background: linear-gradient(120deg, #ff9d6c, #bb4e75);
+    background: var(--gradient);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -217,7 +231,7 @@
     padding: 0.5rem 1rem;
     font-weight: 600;
     color: #fff;
-    background: linear-gradient(120deg, #ff9d6c, #bb4e75);
+    background: var(--gradient);
     position: relative;
   }
   .btn.big { padding: 0.9rem 1.6rem; font-size: 1.1rem; display: inline-block; }
@@ -241,15 +255,19 @@
     padding: 0.75rem 1rem;
   }
   .tabs button {
-    background: #221b19;
-    color: #cbbfb9;
-    border: 1px solid #2f2522;
+    background: var(--surface);
+    color: color-mix(in srgb, var(--text) 80%, var(--bg));
+    border: 1px solid color-mix(in srgb, var(--text) 6%, var(--surface));
     border-radius: 999px;
     padding: 0.4rem 0.9rem;
     font-weight: 600;
     cursor: pointer;
   }
-  .tabs button.active { background: #3a2a26; color: #fff; border-color: #5a3f38; }
+  .tabs button.active {
+    background: color-mix(in srgb, var(--text) 12%, var(--surface));
+    color: var(--text);
+    border-color: color-mix(in srgb, var(--text) 25%, var(--surface));
+  }
   .grid {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(110px, 1fr));
@@ -263,7 +281,7 @@
     border: none;
     padding: 0;
     cursor: pointer;
-    background-color: #221b19;
+    background-color: var(--surface);
     background-size: cover;
     background-position: center;
     border-radius: 6px;
@@ -316,21 +334,21 @@
   .upload-hero h1 { font-size: 1.6rem; margin: 0; }
   .name-input {
     width: min(320px, 80vw);
-    background: #221b19;
-    border: 1px solid #34281f;
+    background: var(--surface);
+    border: 1px solid color-mix(in srgb, var(--text) 10%, var(--surface));
     border-radius: 999px;
     padding: 0.75rem 1.1rem;
-    color: #f4efec;
+    color: var(--text);
     font-size: 1rem;
     text-align: center;
   }
-  .name-input::placeholder { color: #8a7c75; }
-  .muted { color: #9a8c85; }
+  .name-input::placeholder { color: var(--muted); }
+  .muted { color: var(--muted); }
   .toast {
     margin: 0.5rem 1rem;
     padding: 0.6rem 0.9rem;
-    background: #3a2422;
-    border: 1px solid #6b3b35;
+    background: color-mix(in srgb, var(--accent2) 22%, var(--surface));
+    border: 1px solid color-mix(in srgb, var(--accent2) 50%, var(--surface));
     border-radius: 8px;
     font-size: 0.9rem;
   }

@@ -214,6 +214,24 @@ export function hardDeletePhoto(id: string): PhotoRow | undefined {
   return photo;
 }
 
+/**
+ * Fresh party: drop every report, photo and guest row in one transaction.
+ * Settings are untouched. Returns what was removed (files are the caller's job).
+ */
+export function resetPartyData(): { photos: number; guests: number } {
+  const photos = (db.prepare('SELECT COUNT(*) AS c FROM photos').get() as { c: number }).c;
+  const guests = (db.prepare('SELECT COUNT(*) AS c FROM guests').get() as { c: number }).c;
+  db.exec('BEGIN');
+  try {
+    db.exec('DELETE FROM reports; DELETE FROM photos; DELETE FROM guests;');
+    db.exec('COMMIT');
+  } catch (err) {
+    db.exec('ROLLBACK');
+    throw err;
+  }
+  return { photos, guests };
+}
+
 // --- statistics ---
 
 export interface Stats {

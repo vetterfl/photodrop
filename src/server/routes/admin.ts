@@ -15,12 +15,29 @@ import {
   getStats,
   hardDeletePhoto,
   markLinkSent,
+  resetPartyData,
   restorePhoto,
   type AdminPhotoRow,
 } from '../repo.js';
-import { getAdminSettings, getPublicSettings, updateSettings, type SettingsPatch } from '../settings.js';
-import { removeStoredPhoto } from '../image.js';
-import { broadcastNewPhoto, broadcastRemovedPhoto, broadcastSettings } from '../ws.js';
+import {
+  THEME_DEFAULTS,
+  getAdminSettings,
+  getPublicSettings,
+  getTheme,
+  resetSettings,
+  updateSettings,
+  updateTheme,
+  type SettingsPatch,
+  type ThemePatch,
+} from '../settings.js';
+import { removeAllStoredPhotos, removeStoredPhoto } from '../image.js';
+import {
+  broadcastNewPhoto,
+  broadcastRemovedPhoto,
+  broadcastReset,
+  broadcastSettings,
+  broadcastTheme,
+} from '../ws.js';
 import { buildLink } from '../ingest/types.js';
 
 function adminItem(p: AdminPhotoRow) {
@@ -70,6 +87,34 @@ export async function adminPlugin(app: FastifyInstance, opts: AdminOpts): Promis
     const updated = updateSettings(body);
     broadcastSettings(getPublicSettings()); // live-update slideshow (branding/durations only)
     return updated;
+  });
+
+  app.get('/api/admin/theme', async () => ({ ...getTheme(), defaults: THEME_DEFAULTS }));
+
+  app.put('/api/admin/theme', async (req) => {
+    const theme = updateTheme((req.body ?? {}) as ThemePatch);
+    broadcastTheme(); // slideshow swaps its stylesheet live
+    return { ...theme, defaults: THEME_DEFAULTS };
+  });
+
+  /**
+   * New party: wipe all guests, photos (rows + files) and reports. Settings and
+   * theme survive unless resetSettings is set. The UI guards this with a
+   * typed-code dialog; the fixed confirm phrase stops stray/replayed requests.
+   */
+  app.post('/api/admin/reset', async (req, reply) => {
+    const body = (req.body ?? {}) as { confirm?: string; resetSettings?: boolean };
+    if (body.confirm !== 'NEUE PARTY') return reply.code(400).send({ error: 'confirm_required' });
+    const removed = resetPartyData();
+    await removeAllStoredPhotos();
+    if (body.resetSettings) {
+      resetSettings();
+      broadcastSettings(getPublicSettings());
+      broadcastTheme();
+    }
+    broadcastReset();
+    req.log.warn(removed, 'party reset by admin');
+    return { ok: true, ...removed };
   });
 
   app.post('/api/admin/photos/:id/restore', async (req, reply) => {

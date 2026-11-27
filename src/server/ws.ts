@@ -48,3 +48,13 @@ export function broadcastRemovedPhoto(photoId: string): void {
 export function broadcastSettings(settings: unknown): void {
   broadcast({ type: 'settings', settings });
 }
+
+/** Theme changed: slideshow clients re-fetch /theme.css. */
+export function broadcastTheme(): void {
+  broadcast({ type: 'theme' });
+}
+
+/** Party reset: slideshow clients drop their whole pool. */
+export function broadcastReset(): void {
+  broadcast({ type: 'reset' });
+}

@@ -79,6 +79,12 @@ Export (ZIP)**, then stop the server.
 - Per-guest rate limit (default 10/hour, `RATE_LIMIT_PER_HOUR`).
 - Reporting (from the gallery): **1 report** hides a photo from the slideshow,
   **2 reports** hide it from the gallery and queue it for admin review.
+- **Admin → Design**: color pickers for slideshow/poster and gallery plus a
+  custom CSS field, served as `/theme.css` (scope rules with
+  `[data-view="slideshow|gallery|poster"]`). The slideshow updates live.
+- **Admin → Einstellungen → Neue Party** wipes all photos (incl. files), guests
+  and reports after typing a random confirmation code; optionally resets
+  settings + design too. Export first if you want to keep anything.
 
 ## Tests
 

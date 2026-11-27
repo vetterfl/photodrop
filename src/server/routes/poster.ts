@@ -50,13 +50,19 @@ function page(o: {
   const webNum = o.signal ? '2' : '1';
 
   return `<!doctype html>
-<html lang="de">
+<html lang="de" data-view="poster">
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${esc(o.projectName)} – Fotos teilen</title>
 <style>
-  :root { color-scheme: light; }
+  :root {
+    color-scheme: light;
+    /* Slideshow palette from the admin theme (/theme.css, loaded below). */
+    --bg: var(--pd-slide-bg, #1c261e);
+    --text: var(--pd-slide-text, #f3ede0);
+    --accent: var(--pd-slide-accent, #ecb64f);
+  }
   * { box-sizing: border-box; }
   html, body { margin: 0; }
   body {
@@ -71,8 +77,13 @@ function page(o: {
     min-height: 277mm;
     margin: 6mm auto;
     padding: 20mm 16mm;
-    background: radial-gradient(120% 80% at 50% 12%, #2c3a2f 0%, #1c261e 55%, #131a14 100%);
-    color: #f3ede0;
+    background: radial-gradient(
+      120% 80% at 50% 12%,
+      color-mix(in srgb, var(--bg), #fff 8%) 0%,
+      var(--bg) 55%,
+      color-mix(in srgb, var(--bg), #000 30%) 100%
+    );
+    color: var(--text);
     border-radius: 6mm;
     display: flex;
     flex-direction: column;
@@ -80,8 +91,8 @@ function page(o: {
     text-align: center;
   }
   .brand { font-size: 34pt; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
-  .motto { font-size: 15pt; color: #ecb64f; margin: 2mm 0 0; }
-  .lead { font-size: 14pt; color: #cfd6c8; margin: 6mm 0 10mm; max-width: 150mm; }
+  .motto { font-size: 15pt; color: var(--accent); margin: 2mm 0 0; }
+  .lead { font-size: 14pt; color: color-mix(in srgb, var(--text) 85%, var(--bg)); margin: 6mm 0 10mm; max-width: 150mm; }
   .way {
     display: flex; gap: 6mm; align-items: flex-start;
     width: 100%; max-width: 150mm;
@@ -89,25 +100,26 @@ function page(o: {
   }
   .num {
     flex: 0 0 auto; width: 11mm; height: 11mm; border-radius: 50%;
-    background: #ecb64f; color: #1c261e; font-weight: 800; font-size: 16pt;
+    background: var(--accent); color: var(--bg); font-weight: 800; font-size: 16pt;
     display: grid; place-items: center;
   }
   .body h2 { font-size: 18pt; margin: 1mm 0 2mm; }
-  .body p { font-size: 13pt; margin: 0 0 2mm; color: #dfe4d7; }
-  .signal { font-size: 22pt !important; font-weight: 800; color: #fff !important; letter-spacing: 0.01em; }
-  .url { font-size: 17pt; font-weight: 700; color: #fff; word-break: break-all; }
+  .body p { font-size: 13pt; margin: 0 0 2mm; color: color-mix(in srgb, var(--text) 92%, var(--bg)); }
+  .signal { font-size: 22pt !important; font-weight: 800; color: var(--text) !important; letter-spacing: 0.01em; }
+  .url { font-size: 17pt; font-weight: 700; color: var(--text); word-break: break-all; }
   .qr {
     background: #fff; padding: 6mm; border-radius: 4mm; margin: 3mm 0 0;
     width: 62mm; height: 62mm;
   }
   .qr svg { width: 100%; height: 100%; display: block; }
-  .foot { margin-top: auto; padding-top: 8mm; font-size: 10.5pt; color: #aeb6a5; max-width: 150mm; }
+  .foot { margin-top: auto; padding-top: 8mm; font-size: 10.5pt; color: color-mix(in srgb, var(--text) 65%, var(--bg)); max-width: 150mm; }
   @media print {
     body { background: #fff; }
     .sheet { margin: 0; border-radius: 0; width: 210mm; min-height: 297mm; }
     @page { size: A4; margin: 0; }
   }
 </style>
+<link rel="stylesheet" href="/theme.css" />
 </head>
 <body>
   <div class="sheet">

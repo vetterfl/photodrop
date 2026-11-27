@@ -12,6 +12,7 @@ export default defineConfig({
     proxy: {
       '/api': backend,
       '/media': backend,
+      '/theme.css': backend,
     },
   },
 });

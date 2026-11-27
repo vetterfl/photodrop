@@ -33,7 +33,36 @@
     galleryReportThreshold: number;
   };
 
-  type Tab = 'queue' | 'all' | 'guests' | 'settings';
+  type ThemeColors = Record<string, string>;
+  type Theme = { colors: ThemeColors; customCss: string; defaults: ThemeColors };
+
+  type Tab = 'queue' | 'all' | 'guests' | 'settings' | 'design';
+
+  // Theme color pickers, grouped by the view they style.
+  const COLOR_GROUPS: Array<{ title: string; fields: Array<[string, string]> }> = [
+    {
+      title: 'Slideshow & Poster',
+      fields: [
+        ['slideBg', 'Hintergrund'],
+        ['slideText', 'Schrift'],
+        ['slideAccent', 'Akzent (Motto)'],
+        ['slideFrame', 'Polaroid-Rahmen'],
+      ],
+    },
+    {
+      title: 'Gäste-Galerie',
+      fields: [
+        ['galleryBg', 'Hintergrund'],
+        ['gallerySurface', 'Flächen (Kacheln, Felder)'],
+        ['galleryText', 'Schrift'],
+        ['galleryAccent', 'Akzent – Verlauf Start'],
+        ['galleryAccent2', 'Akzent – Verlauf Ende'],
+      ],
+    },
+  ];
+
+  // Unambiguous characters for the reset confirmation code (no 0/O, 1/I/L).
+  const CODE_CHARS = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
 
   let tab = $state<Tab>('queue');
   let items = $state<Item[]>([]);
@@ -43,6 +72,15 @@
   let savedFlash = $state(false);
   let loading = $state(false);
   let lightbox = $state<Item | null>(null);
+  let theme = $state<Theme | null>(null);
+
+  // "Neue Party" dialog: the admin must type a random code to enable the button.
+  let resetOpen = $state(false);
+  let resetCode = $state('');
+  let resetInput = $state('');
+  let resetSettingsToo = $state(false);
+  let resetting = $state(false);
+  const resetArmed = $derived(resetInput.trim().toUpperCase() === resetCode);
 
   async function loadStats() {
     stats = await (await fetch('/api/admin/stats')).json();
@@ -61,12 +99,59 @@
     settings = await (await fetch('/api/admin/settings')).json();
   }
 
+  async function loadTheme() {
+    theme = await (await fetch('/api/admin/theme')).json();
+  }
+
+  async function saveTheme() {
+    if (!theme) return;
+    const res = await fetch('/api/admin/theme', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ colors: theme.colors, customCss: theme.customCss }),
+    });
+    theme = await res.json();
+    savedFlash = true;
+    setTimeout(() => (savedFlash = false), 1500);
+  }
+
+  function defaultColors() {
+    if (theme) theme.colors = { ...theme.defaults };
+  }
+
+  function openReset() {
+    resetCode = Array.from({ length: 5 }, () => CODE_CHARS[Math.floor(Math.random() * CODE_CHARS.length)]).join('');
+    resetInput = '';
+    resetSettingsToo = false;
+    resetOpen = true;
+  }
+
+  async function doReset() {
+    if (!resetArmed || resetting) return;
+    resetting = true;
+    const res = await fetch('/api/admin/reset', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ confirm: 'NEUE PARTY', resetSettings: resetSettingsToo }),
+    });
+    resetting = false;
+    if (!res.ok) {
+      alert('Zurücksetzen fehlgeschlagen.');
+      return;
+    }
+    const data = await res.json();
+    resetOpen = false;
+    alert(`Neue Party gestartet. ${data.photos} Foto(s) und ${data.guests} Gäste entfernt.`);
+    await reload();
+  }
+
   async function reload() {
     loading = true;
     await loadStats();
     if (tab === 'queue' || tab === 'all') await loadPhotos();
     else if (tab === 'guests') await loadGuests();
     else if (tab === 'settings') await loadSettings();
+    else if (tab === 'design') await loadTheme();
     loading = false;
   }
 
@@ -135,6 +220,7 @@
   <button class:active={tab === 'all'} onclick={() => (tab = 'all')}>Alle Fotos</button>
   <button class:active={tab === 'guests'} onclick={() => (tab = 'guests')}>Gäste</button>
   <button class:active={tab === 'settings'} onclick={() => (tab = 'settings')}>Einstellungen</button>
+  <button class:active={tab === 'design'} onclick={() => (tab = 'design')}>Design</button>
 </nav>
 
 {#if loading}
@@ -201,6 +287,50 @@
       <button class="btn ok" type="submit">Speichern</button>
       {#if savedFlash}<span class="saved">✓ gespeichert (Slideshow aktualisiert sich live)</span>{/if}
     </form>
+
+    <section class="danger-zone">
+      <h3>Neue Party</h3>
+      <p class="muted small">
+        Löscht alle Fotos (inkl. Dateien), Gäste und Meldungen. Gäste-Links werden ungültig;
+        Signal-Gäste bekommen beim nächsten Foto automatisch einen neuen Link.
+      </p>
+      <button class="btn danger" onclick={openReset}>Party zurücksetzen…</button>
+    </section>
+  {/if}
+{:else if tab === 'design'}
+  {#if theme}
+    <form class="settings design" onsubmit={(e) => { e.preventDefault(); saveTheme(); }}>
+      {#each COLOR_GROUPS as group (group.title)}
+        <fieldset>
+          <legend>{group.title}</legend>
+          {#each group.fields as [key, label] (key)}
+            <label class="color">
+              <input type="color" bind:value={theme.colors[key]} />
+              <span>{label}</span>
+              <code class="muted small">{theme.colors[key]}</code>
+            </label>
+          {/each}
+        </fieldset>
+      {/each}
+      <label>
+        Custom CSS
+        <textarea bind:value={theme.customCss} rows="10" spellcheck="false"
+          placeholder={'[data-view="slideshow"] .brand-name { font-size: 4rem !important; }'}></textarea>
+      </label>
+      <p class="muted small hint">
+        Gilt für Slideshow, Galerie und Poster. Pro Ansicht eingrenzen mit
+        <code>[data-view="slideshow"]</code>, <code>[data-view="gallery"]</code> oder
+        <code>[data-view="poster"]</code>. App-Styles haben höhere Spezifität – ggf. <code>!important</code>.
+      </p>
+      <div class="row-btns">
+        <button class="btn ok" type="submit">Speichern</button>
+        <button class="btn ghost" type="button" onclick={defaultColors}>Standardfarben</button>
+        <a class="btn ghost" href="/slideshow/" target="_blank" rel="noopener">Slideshow ↗</a>
+        <a class="btn ghost" href="/" target="_blank" rel="noopener">Galerie ↗</a>
+        <a class="btn ghost" href="/poster" target="_blank" rel="noopener">Poster ↗</a>
+      </div>
+      {#if savedFlash}<span class="saved">✓ gespeichert (Slideshow aktualisiert sich live, Galerie beim Neuladen)</span>{/if}
+    </form>
   {/if}
 {:else if items.length === 0}
   <p class="muted center">{tab === 'queue' ? 'Keine gemeldeten Fotos. 🎉' : 'Noch keine Fotos.'}</p>
@@ -230,6 +360,36 @@
         </div>
       </div>
     {/each}
+  </div>
+{/if}
+
+{#if resetOpen}
+  <div class="modal-bg" role="presentation" onclick={() => (resetOpen = false)}>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="reset-title"
+      tabindex="-1" onclick={(e) => e.stopPropagation()} onkeydown={(e) => e.key === 'Escape' && (resetOpen = false)}>
+      <h3 id="reset-title">Party wirklich zurücksetzen?</h3>
+      <p>
+        Alle <b>{stats?.photos.active ?? '?'} Fotos</b>, <b>{stats?.guests.total ?? '?'} Gäste</b> und alle
+        Meldungen werden <b>endgültig gelöscht</b>. Das lässt sich nicht rückgängig machen.
+      </p>
+      <p class="small"><a href="/api/admin/export">⬇ Vorher Export (ZIP) herunterladen</a></p>
+      <label class="check">
+        <input type="checkbox" bind:checked={resetSettingsToo} />
+        Auch Einstellungen &amp; Design auf Standard zurücksetzen
+      </label>
+      <label>
+        Zur Bestätigung diesen Code eintippen: <span class="code">{resetCode}</span>
+        <!-- svelte-ignore a11y_autofocus -->
+        <input type="text" bind:value={resetInput} autocomplete="off" autocapitalize="characters"
+          spellcheck="false" autofocus onkeydown={(e) => e.key === 'Enter' && doReset()} />
+      </label>
+      <div class="row-btns">
+        <button class="btn ghost" onclick={() => (resetOpen = false)}>Abbrechen</button>
+        <button class="btn danger" disabled={!resetArmed || resetting} onclick={doReset}>
+          {resetting ? 'Lösche…' : 'Endgültig zurücksetzen'}
+        </button>
+      </div>
+    </div>
   </div>
 {/if}
 
@@ -359,6 +519,91 @@
   .dur label { flex: 1; }
   .saved { color: #8be0a0; font-size: 0.85rem; align-self: center; }
   .hint { margin: -0.4rem 0 0; line-height: 1.4; }
+  .danger-zone {
+    max-width: 460px;
+    margin: 0 1rem 2rem;
+    padding: 1rem;
+    border: 1px solid #5a2620;
+    border-radius: 10px;
+    background: #1f1412;
+  }
+  .danger-zone h3 { margin: 0 0 0.3rem; color: #e09b8b; }
+  .danger-zone p { margin: 0 0 0.8rem; line-height: 1.4; }
+  .design { max-width: 560px; }
+  .design fieldset {
+    border: 1px solid #2a2220;
+    border-radius: 10px;
+    padding: 0.6rem 0.9rem 0.8rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+  .design legend { color: #978a83; font-size: 0.8rem; font-weight: 600; padding: 0 0.3rem; }
+  .settings label.color { flex-direction: row; align-items: center; gap: 0.7rem; }
+  .color span { flex: 1; }
+  .settings input[type='color'] {
+    width: 2.6rem;
+    height: 2rem;
+    padding: 2px;
+    cursor: pointer;
+  }
+  .settings textarea {
+    background: #1d1714;
+    border: 1px solid #34281f;
+    border-radius: 8px;
+    padding: 0.6rem 0.7rem;
+    color: #efe9e5;
+    font: 0.85rem/1.45 ui-monospace, Menlo, monospace;
+    resize: vertical;
+  }
+  .hint code, .color code { font-size: 0.78rem; }
+  .row-btns { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }
+  .btn:disabled { opacity: 0.4; cursor: not-allowed; }
+  .modal-bg {
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.75);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 1rem;
+    z-index: 30;
+  }
+  .modal {
+    width: min(440px, 100%);
+    background: #1d1714;
+    border: 1px solid #5a2620;
+    border-radius: 12px;
+    padding: 1.1rem 1.2rem;
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+  }
+  .modal h3 { margin: 0; color: #e09b8b; }
+  .modal p { margin: 0; line-height: 1.45; }
+  .modal a { color: #e7ddd8; }
+  .modal label { display: flex; flex-direction: column; gap: 0.4rem; font-size: 0.88rem; color: #cbbfb9; }
+  .modal label.check { flex-direction: row; align-items: center; gap: 0.5rem; }
+  .modal input[type='text'] {
+    background: #14110f;
+    border: 1px solid #34281f;
+    border-radius: 8px;
+    padding: 0.55rem 0.7rem;
+    color: #efe9e5;
+    font: 600 1.1rem ui-monospace, Menlo, monospace;
+    letter-spacing: 0.2em;
+    text-transform: uppercase;
+  }
+  .code {
+    font: 700 1.05rem ui-monospace, Menlo, monospace;
+    letter-spacing: 0.2em;
+    background: #2c2421;
+    padding: 1px 8px;
+    border-radius: 6px;
+    color: #fff;
+    user-select: none;
+  }
+  .modal .row-btns { justify-content: flex-end; }
   .lb {
     position: fixed;
     inset: 0;

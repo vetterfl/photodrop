@@ -99,3 +99,75 @@ export function updateSettings(patch: SettingsPatch): AdminSettings {
   }
   return getAdminSettings();
 }
+
+/** Wipe every setting (incl. theme) back to the defaults. */
+export function resetSettings(): void {
+  db.exec('DELETE FROM settings');
+  seedSettings();
+}
+
+// --- theme ---
+
+/** Admin-pickable colors. Keys map to CSS vars: slideBg → --pd-slide-bg. */
+export const THEME_DEFAULTS = {
+  slideBg: '#141a15',
+  slideText: '#f3ede0',
+  slideAccent: '#ecb64f',
+  slideFrame: '#f7f3ea',
+  galleryBg: '#15110f',
+  gallerySurface: '#221b19',
+  galleryText: '#f4efec',
+  galleryAccent: '#ff9d6c',
+  galleryAccent2: '#bb4e75',
+};
+
+export type ThemeColors = typeof THEME_DEFAULTS;
+
+export interface Theme {
+  colors: ThemeColors;
+  customCss: string;
+}
+
+const HEX = /^#[0-9a-f]{6}$/i;
+const MAX_CUSTOM_CSS = 50_000;
+
+export function getTheme(): Theme {
+  let stored: Partial<Theme> = {};
+  try {
+    stored = JSON.parse(get('theme') || '{}');
+  } catch {
+    /* corrupt row → defaults */
+  }
+  const colors = { ...THEME_DEFAULTS };
+  for (const key of Object.keys(THEME_DEFAULTS) as Array<keyof ThemeColors>) {
+    const v = stored.colors?.[key];
+    if (typeof v === 'string' && HEX.test(v)) colors[key] = v.toLowerCase();
+  }
+  return { colors, customCss: typeof stored.customCss === 'string' ? stored.customCss : '' };
+}
+
+export interface ThemePatch {
+  colors?: Partial<Record<keyof ThemeColors, string>>;
+  customCss?: string;
+}
+
+/** Merge valid colors / custom CSS into the stored theme; invalid colors are ignored. */
+export function updateTheme(patch: ThemePatch): Theme {
+  const theme = getTheme();
+  for (const key of Object.keys(THEME_DEFAULTS) as Array<keyof ThemeColors>) {
+    const v = patch.colors?.[key];
+    if (typeof v === 'string' && HEX.test(v)) theme.colors[key] = v.toLowerCase();
+  }
+  if (patch.customCss !== undefined) theme.customCss = String(patch.customCss).slice(0, MAX_CUSTOM_CSS);
+  setStmt.run('theme', JSON.stringify(theme));
+  return theme;
+}
+
+/** The public /theme.css: color vars on :root, then the admin's custom CSS. */
+export function themeCss(): string {
+  const { colors, customCss } = getTheme();
+  const vars = Object.entries(colors)
+    .map(([k, v]) => `  --pd-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}: ${v};`)
+    .join('\n');
+  return `/* photodrop theme (Admin → Design) */\n:root {\n${vars}\n}\n\n/* custom CSS */\n${customCss}\n`;
+}

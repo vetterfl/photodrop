@@ -1,4 +1,4 @@
-import { mkdir, rm, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import sharp from 'sharp';
 import exifReader from 'exif-reader';
@@ -15,6 +15,12 @@ export function photoFilePaths(guestToken: string, filename: string): { full: st
 export async function removeStoredPhoto(guestToken: string, filename: string): Promise<void> {
   const { full, thumb } = photoFilePaths(guestToken, filename);
   await Promise.allSettled([rm(full, { force: true }), rm(thumb, { force: true })]);
+}
+
+/** Delete every stored photo (all guest folders); the photos dir itself stays. */
+export async function removeAllStoredPhotos(): Promise<void> {
+  const entries = await readdir(config.photosDir).catch(() => []);
+  await Promise.allSettled(entries.map((e) => rm(join(config.photosDir, e), { recursive: true, force: true })));
 }
 
 /** sharp formats we accept. gif is deliberately excluded; video never decodes here. */

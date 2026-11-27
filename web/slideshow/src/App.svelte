@@ -128,6 +128,26 @@
     };
   }
 
+  /** Party reset from the admin: forget every photo and show the splash. */
+  function resetPool() {
+    if (timer) clearTimeout(timer);
+    pool = [];
+    stack = [];
+    byId.clear();
+    currentId = null;
+    scheduleNext();
+  }
+
+  /** Swap in a fresh /theme.css; the old sheet stays until the new one loaded (no flash). */
+  function reloadTheme() {
+    const old = document.querySelector<HTMLLinkElement>('link[href^="/theme.css"]');
+    const next = document.createElement('link');
+    next.rel = 'stylesheet';
+    next.href = `/theme.css?v=${Date.now()}`;
+    next.onload = () => old?.remove();
+    document.head.appendChild(next);
+  }
+
   async function loadInitial() {
     try {
       const res = await fetch('/api/slideshow/photos');
@@ -151,6 +171,8 @@
       if (msg.type === 'new-photo') addToPool(msg.photo);
       else if (msg.type === 'removed-photo') removeFromPool(msg.id);
       else if (msg.type === 'settings') applySettings(msg.settings);
+      else if (msg.type === 'theme') reloadTheme();
+      else if (msg.type === 'reset') resetPool();
     };
   }
 
@@ -235,8 +257,13 @@
     position: fixed;
     inset: 0;
     /* Garden-night surface: warm lamplight pooling in the middle, dark at the edges. */
-    background:
-      radial-gradient(120% 90% at 50% 38%, #26302a 0%, #141a15 46%, #0a0d0a 100%);
+    --bg: var(--pd-slide-bg, #141a15);
+    background: radial-gradient(
+      120% 90% at 50% 38%,
+      color-mix(in srgb, var(--bg), #fff 9%) 0%,
+      var(--bg) 46%,
+      color-mix(in srgb, var(--bg), #000 50%) 100%
+    );
   }
 
   /* All polaroids share one centered grid cell and stack via z-index + their own
@@ -254,7 +281,7 @@
     line-height: 0;
     /* Tiny white edge only — the photo is the frame. Card hugs the image. */
     padding: 0.7vmin;
-    background: #f7f3ea;
+    background: var(--pd-slide-frame, #f7f3ea);
     border-radius: 2px;
     box-shadow:
       0 2px 3px rgba(0, 0, 0, 0.4),
@@ -305,14 +332,14 @@
     font-weight: 800;
     font-size: clamp(1.25rem, 3vw, 2.4rem);
     letter-spacing: -0.02em;
-    color: #f3ede0;
+    color: var(--pd-slide-text, #f3ede0);
     text-shadow: 0 2px 18px rgba(0, 0, 0, 0.6);
   }
   .brand-motto {
     font-family: 'Caveat', cursive;
     font-weight: 700;
     font-size: clamp(1rem, 2vw, 1.7rem);
-    color: #ecb64f;
+    color: var(--pd-slide-accent, #ecb64f);
     text-shadow: 0 2px 14px rgba(0, 0, 0, 0.5);
   }
 
@@ -324,24 +351,24 @@
     align-items: center;
     justify-content: center;
     gap: 0.4rem;
-    color: #f3ede0;
+    color: var(--pd-slide-text, #f3ede0);
   }
   .logo {
     font-weight: 800;
     font-size: clamp(2rem, 8vw, 6rem);
     letter-spacing: -0.03em;
-    color: #f3ede0;
+    color: var(--pd-slide-text, #f3ede0);
   }
   .splash-motto {
     font-family: 'Caveat', cursive;
     font-weight: 700;
     font-size: clamp(1.3rem, 3.5vw, 2.4rem);
-    color: #ecb64f;
+    color: var(--pd-slide-accent, #ecb64f);
   }
   .splash p {
     font-family: 'Caveat', cursive;
     font-size: clamp(1.2rem, 3vw, 2rem);
-    color: #b9b3a5;
+    color: color-mix(in srgb, var(--pd-slide-text, #f3ede0) 70%, var(--pd-slide-bg, #141a15));
     margin: 0.2rem 0 0;
   }
 
